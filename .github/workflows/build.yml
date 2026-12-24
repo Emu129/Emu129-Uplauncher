@@ -105,6 +105,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          # Le cache de compilation peut contenir les paquets du test (0.0.2, signés avec sa clé) : on repart sans eux.
+          rm -rf src-tauri/target/release/bundle src-tauri/target/*/release/bundle
           npx tauri build ${{ matrix.args }} --config "{\"version\":\"$VERSION\"}"
           mkdir dist
           find src-tauri/target -path '*/release/bundle/*' -type f \

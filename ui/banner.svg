@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 200" preserveAspectRatio="xMidYMid slice">
+  <!-- Paysage original : ciel, collines et arbres -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5fa8d8"/><stop offset="0.7" stop-color="#bfe3f2"/><stop offset="1" stop-color="#f3e9c6"/>
+    </linearGradient>
+    <linearGradient id="hill1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8dbb4a"/><stop offset="1" stop-color="#5d8a2a"/>
+    </linearGradient>
+    <linearGradient id="hill2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6fa034"/><stop offset="1" stop-color="#3f6b1b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1000" height="200" fill="url(#sky)"/>
+  <circle cx="820" cy="52" r="30" fill="#fff4b8" opacity="0.9"/>
+  <g fill="#ffffff" opacity="0.85">
+    <ellipse cx="160" cy="45" rx="55" ry="14"/><ellipse cx="200" cy="38" rx="35" ry="14"/>
+    <ellipse cx="560" cy="30" rx="60" ry="12"/><ellipse cx="600" cy="24" rx="30" ry="11"/>
+  </g>
+  <path d="M0 140 C120 95 240 110 360 128 C480 146 560 100 700 105 C820 110 900 130 1000 118 L1000 200 L0 200 Z" fill="url(#hill1)"/>
+  <path d="M0 170 C150 140 300 150 420 165 C560 182 700 150 840 155 C920 158 960 165 1000 160 L1000 200 L0 200 Z" fill="url(#hill2)"/>
+  <g>
+    <rect x="626" y="100" width="7" height="30" fill="#5a3412"/><circle cx="630" cy="92" r="20" fill="#4c7d1f"/><circle cx="642" cy="100" r="13" fill="#5d9226"/>
+    <rect x="700" y="96" width="6" height="24" fill="#5a3412"/><circle cx="703" cy="90" r="15" fill="#4c7d1f"/>
+    <rect x="460" y="110" width="6" height="22" fill="#5a3412"/><circle cx="463" cy="104" r="14" fill="#5d9226"/>
+  </g>
+  <path d="M440 200 C470 175 500 160 560 150" stroke="#e5cf95" stroke-width="10" fill="none" opacity="0.8"/>
+</svg>

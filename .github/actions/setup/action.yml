@@ -1,0 +1,30 @@
+name: Setup
+description: Tools needed to build the uplauncher
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: "22"
+        cache: npm
+    - name: Rust
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal --component clippy,rustfmt
+        rustup default stable
+        if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+    - name: Linux libraries
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev patchelf libfuse2 xvfb imagemagick xdg-utils >/dev/null
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          src-tauri/target
+        key: ${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+    - shell: bash
+      run: npm ci

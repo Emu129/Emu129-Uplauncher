@@ -1,0 +1,143 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Numéro de version : dernier tag vX.Y.Z + 1 sur main. Rien n'est publié sans la clé de signature (voir le README).
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAIN: ${{ github.ref == 'refs/heads/main' }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          last=$(gh api "repos/$GH_REPO/tags?per_page=100" --jq '.[].name' \
+            | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+          IFS=. read -r major minor patch <<< "${last:-0.0.0}"
+          version=$major.$minor.$((patch + 1))
+          has_public_key=$(jq '.plugins.updater.pubkey != ""' src-tauri/tauri.conf.json)
+          release=false
+          if [ "$MAIN" = true ]; then
+            if [ "$HAS_KEY" = true ] && [ "$has_public_key" = true ]; then release=true
+            else echo "::warning::Signing key missing (secret or public key), nothing is published. See the README."; fi
+          fi
+          echo "Version $version, release $release"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  # Sur chaque système : vraie installation d'une version, puis vraie mise à jour (tools/check-self-update.mjs).
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-2025 }
+          - { name: Mac, os: macos-15 }
+          - { name: Linux, os: ubuntu-22.04 }
+    name: Test ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: npm test
+      - name: Check the Rust code
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - name: Install a version, then let it update itself
+        shell: bash
+        env:
+          SCREENSHOT: ${{ github.workspace }}/screenshot-${{ matrix.name }}.png
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x800x24" node tools/check-self-update.mjs
+          else node tools/check-self-update.mjs; fi
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os != 'Windows'
+        with:
+          name: screenshot-${{ matrix.name }}
+          path: screenshot-*.png
+          if-no-files-found: warn
+          retention-days: 3
+
+  package:
+    if: needs.version.outputs.release == 'true'
+    needs: [version, test]
+    strategy:
+      matrix:
+        include:
+          - { name: Windows, os: windows-2025, args: "--bundles nsis" }
+          - { name: Mac, os: macos-15, args: "--bundles app,dmg --target universal-apple-darwin" }
+          - { name: Linux, os: ubuntu-22.04, args: "--bundles appimage" }
+    name: Package ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Build and sign
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          npx tauri build ${{ matrix.args }} --config "{\"version\":\"$VERSION\"}"
+          mkdir dist
+          find src-tauri/target -path '*/release/bundle/*' -type f \
+            \( -name '*-setup.exe*' -o -name '*.dmg' -o -name '*.app.tar.gz*' -o -name '*.AppImage*' \) -exec cp {} dist/ \;
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  release:
+    needs: [version, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      # La version n'est visible qu'une fois tous ses fichiers envoyés : les Uplaunchers installés la lisent aussitôt.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          node tools/update-manifest.mjs "$VERSION" "https://github.com/$GH_REPO/releases/download/v$VERSION" dist
+          rm dist/*.sig
+          gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" --title "Alaxar $VERSION" \
+            --notes "Alaxar uplauncher for Windows, Mac and Linux. Installed uplaunchers update themselves."
+          gh release edit "v$VERSION" --draft=false --latest

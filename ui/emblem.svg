@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Emblème original d'Alaxar : médaillon de bois, feuille et étoile -->
+  <defs>
+    <radialGradient id="wood" cx="40%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#c98b45"/><stop offset="1" stop-color="#6b3d17"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b9e05a"/><stop offset="1" stop-color="#4f8a1c"/>
+    </linearGradient>
+  </defs>
+  <circle cx="50" cy="50" r="46" fill="url(#wood)" stroke="#3b210c" stroke-width="4"/>
+  <circle cx="50" cy="50" r="38" fill="none" stroke="#e8c27a" stroke-width="2" stroke-dasharray="4 3"/>
+  <path d="M50 18 C72 30 76 58 50 82 C24 58 28 30 50 18 Z" fill="url(#leaf)" stroke="#2f5410" stroke-width="2.5"/>
+  <path d="M50 26 L50 76" stroke="#2f5410" stroke-width="2" fill="none"/>
+  <path d="M50 44 L62 36 M50 56 L64 48 M50 44 L38 36 M50 56 L36 48" stroke="#2f5410" stroke-width="1.6" fill="none"/>
+  <path d="M74 14 l3.5 7 7.5 1 -5.5 5 1.5 7.5 -7-3.8 -7 3.8 1.5-7.5 -5.5-5 7.5-1z" fill="#ffd34d" stroke="#8a5a00" stroke-width="1.2"/>
+</svg>

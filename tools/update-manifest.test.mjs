@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildManifest } from "./update-manifest.mjs";
+import { buildManifest, keyId } from "./update-manifest.mjs";
 
 const FILES = ["Alaxar_1.2.3_x64-setup.exe", "Alaxar_1.2.3_x64-setup.exe.sig", "Alaxar.app.tar.gz",
   "Alaxar.app.tar.gz.sig", "Alaxar_1.2.3_amd64.AppImage", "Alaxar_1.2.3_amd64.AppImage.sig", "Alaxar_1.2.3_universal.dmg"];
@@ -22,4 +22,16 @@ test("refuses a missing platform", () => {
 
 test("refuses an empty signature", () => {
   assert.throws(() => buildManifest({ ...options, readSignature: () => "\n" }), /Empty signature/);
+});
+
+// Clé publique ou signature réduite à ce que keyId lit : deux octets d'algorithme, huit de numéro, puis le reste.
+const encoded = (id) => Buffer.from(`untrusted comment: test\n${
+  Buffer.concat([Buffer.from("Ed"), Buffer.from(id, "hex"), Buffer.alloc(32)]).toString("base64")}\n`).toString("base64");
+
+test("accepts only packages signed with our key", () => {
+  const [ours, other] = ["0011223344556677", "8899aabbccddeeff"];
+  assert.equal(keyId(encoded(ours)), ours);
+  assert.ok(buildManifest({ ...options, publicKey: encoded(ours), readSignature: () => encoded(ours) }));
+  assert.throws(() => buildManifest({ ...options, publicKey: encoded(ours), readSignature: () => encoded(other) }),
+    /not signed with the key/);
 });

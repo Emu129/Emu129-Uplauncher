@@ -109,8 +109,9 @@ jobs:
           rm -rf src-tauri/target/release/bundle src-tauri/target/*/release/bundle
           npx tauri build ${{ matrix.args }} --config "{\"version\":\"$VERSION\"}"
           mkdir dist
+          # Seulement nos paquets : Tauri range aussi ses outils (linuxdeploy*.AppImage) dans ces dossiers.
           find src-tauri/target -path '*/release/bundle/*' -type f \
-            \( -name '*-setup.exe*' -o -name '*.dmg' -o -name '*.app.tar.gz*' -o -name '*.AppImage*' \) -exec cp {} dist/ \;
+            \( -name 'Alaxar*-setup.exe*' -o -name 'Alaxar*.dmg' -o -name 'Alaxar*.app.tar.gz*' -o -name 'Alaxar*.AppImage*' \) -exec cp {} dist/ \;
           ls -l dist
       - uses: actions/upload-artifact@v7
         with:

@@ -13,13 +13,23 @@ const PACKAGES = [
   { pattern: /\.AppImage$/, targets: ["linux-x86_64"] },
 ];
 
-export function buildManifest({ version, baseUrl, files, readSignature, packages = PACKAGES }) {
+/** Numéro de la clé, dans une clé publique ou une signature minisign encodée par Tauri. */
+export function keyId(encoded) {
+  const line = Buffer.from(encoded, "base64").toString("utf8").split("\n")[1] ?? "";
+  return Buffer.from(line, "base64").subarray(2, 10).toString("hex");
+}
+
+export function buildManifest({ version, baseUrl, files, readSignature, publicKey = null, packages = PACKAGES }) {
   const platforms = {};
   for (const { pattern, targets } of packages) {
     const found = files.filter((file) => pattern.test(file));
     if (found.length !== 1) throw new Error(`Expected one file for ${targets}, found ${found.length}`);
     const signature = readSignature(found[0]).trim();
     if (!signature) throw new Error(`Empty signature for ${found[0]}`);
+    // Publiée avec une autre clé que celle des Uplaunchers installés, une version ne pourrait plus être remplacée.
+    if (publicKey !== null && keyId(signature) !== keyId(publicKey)) {
+      throw new Error(`${found[0]} is not signed with the key of tauri.conf.json`);
+    }
     const url = `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(found[0])}`;
     for (const target of targets) platforms[target] = { signature, url };
   }
@@ -38,7 +48,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.error("usage: update-manifest.mjs <version> <base url> <directory>");
     process.exit(2);
   }
+  const config = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
   const manifest = buildManifest({
+    publicKey: config.plugins.updater.pubkey,
     version,
     baseUrl,
     files: readdirSync(directory),

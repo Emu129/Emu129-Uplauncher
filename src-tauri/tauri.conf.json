@@ -42,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc5Q0Q0MTc4MkMzRjNCNkIKUldSck96OHNlRUhOZVVEMFNJTis5ZnFpSHV2Yzk0L0x6WnFDV3Jla2twang1Y2dyQ2dtV0RxN3UK",
       "requireSignedVersion": true,
       "endpoints": [
         "https://github.com/Emu129/Emu129-Uplauncher/releases/latest/download/latest.json",

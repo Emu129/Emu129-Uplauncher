@@ -26,7 +26,7 @@ body {
 
 .banner {
   display: flex;
-  flex: 0 0 210px;
+  flex: 0 0 190px;
   align-items: center;
   gap: 16px;
   padding: 0 32px;
@@ -93,7 +93,7 @@ input {
   user-select: text;
 }
 
-label { display: block; margin-top: 12px; }
+.options { display: flex; gap: 24px; align-items: center; justify-content: space-between; margin-top: 12px; }
 
 label input { flex: none; margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--wood); }
 

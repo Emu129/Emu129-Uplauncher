@@ -83,13 +83,17 @@ télécharge trois fois sur le serveur, il ne tourne donc pas à chaque PR.
 Pour chaque fenêtre, l'Uplauncher demande au site un jeton à usage unique, valable 5 minutes, que le client envoie à la
 place du mot de passe (`src-tauri/src/account.rs`).
 
-- **Mot de passe du jeu** : `POST /api/session` ouvre une session, puis `POST /api/session/play-token` donne un jeton à
-  chaque « Jouer ».
-- **Authelia**, si le serveur la propose (`GET /api/oidc`) : le navigateur s'ouvre sur `/desktop-login/`, qui renvoie le
-  jeton sur `127.0.0.1`. Le premier « Jouer » s'en sert, les suivants repassent par le navigateur.
+- **Mot de passe du jeu** : `POST /api/session`, puis `POST /api/session/play-token` donne un premier jeton.
+- **Authelia**, si le serveur la propose (`GET /api/oidc`) : le navigateur s'ouvre sur `/desktop-login/`, qui renvoie ce
+  jeton sur `127.0.0.1`.
 
-La session reste en mémoire. Ni le mot de passe ni les jetons ne sont écrits dans un fichier ou dans le journal.
-« Jouer sans me connecter » ouvre le jeu sur son propre écran de connexion, pour un serveur local par exemple.
+Ce premier jeton est échangé contre une clé (`POST /api/launcher/login`), qui en donne un nouveau à chaque « Jouer »
+(`POST /api/launcher/play-token`). « Rester connecté » la garde dans le coffre du système : Gestionnaire d'identification
+de Windows, Trousseau de Mac, Secret Service de Linux. Sinon elle est annulée à la fermeture. « Changer de compte »
+l'annule toujours, côté serveur aussi.
+
+Ni le mot de passe, ni la clé, ni les jetons ne sont écrits dans un fichier ou dans le journal. « Jouer sans me
+connecter » ouvre le jeu sur son propre écran de connexion, pour un serveur local par exemple.
 
 ## Clé de signature
 

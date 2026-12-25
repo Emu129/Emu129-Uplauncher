@@ -78,7 +78,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("cannot start the uplauncher");
     app.run(|app, event| match event {
-        RunEvent::Exit => game::stop(app),
+        RunEvent::Exit => {
+            game::stop(app);
+            account::stop(app);
+        }
         // Clic sur l'icône du Dock.
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_window(app),

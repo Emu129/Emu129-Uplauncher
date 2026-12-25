@@ -93,6 +93,10 @@ input {
   user-select: text;
 }
 
+label { display: block; margin-top: 12px; }
+
+label input { flex: none; margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--wood); }
+
 .actions { display: flex; gap: 12px; margin-top: 18px; }
 
 button {

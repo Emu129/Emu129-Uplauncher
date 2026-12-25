@@ -1,27 +1,28 @@
 //! Connexion du joueur. Avant d'ouvrir le jeu, on demande au site un jeton à usage unique : le client l'envoie au
 //! serveur à la place du mot de passe et arrive sur la liste des personnages.
 //!
-//! Avec le mot de passe du jeu, le site ouvre une session, gardée en mémoire seulement : elle donne un jeton à chaque
-//! fenêtre. Avec Authelia, la session reste dans le navigateur, qui nous ramène le jeton. Le mot de passe et les
-//! jetons ne vont jamais dans un fichier ni dans le journal.
+//! Avec le mot de passe du jeu ou avec Authelia, on reçoit un premier jeton, échangé aussitôt contre une clé qui en
+//! donne un nouveau à chaque fenêtre. « Rester connecté » garde cette clé dans le coffre du système, sinon elle reste
+//! en mémoire. Rien de tout cela, ni le mot de passe, ne va dans un fichier ou dans le journal.
 
 mod browser;
+mod vault;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use reqwest::blocking::{Client, Response};
-use reqwest::header::{COOKIE, SET_COOKIE};
+use reqwest::blocking::{Client, RequestBuilder, Response};
+use reqwest::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 const SESSION_COOKIE: &str = "emu129_session";
-/// Un jeton vaut 5 minutes sur le serveur. On garde le temps que le jeu se charge.
-const TOKEN_LIFETIME: Duration = Duration::from_secs(3 * 60);
+/// Annuler la clé en fermant l'Uplauncher ne doit pas faire attendre le joueur.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +34,7 @@ pub enum LoginProblem {
     BrowserTimeout,
     CannotOpenBrowser,
     Unreachable,
+    CannotRemember,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -56,29 +58,15 @@ pub struct AccountStatus {
 }
 
 /// Ce que le client du jeu envoie pour entrer.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Deserialize)]
 pub struct Credentials {
     pub username: String,
     pub token: String,
 }
 
-enum Login {
-    Password {
-        username: String,
-        session: String,
-    },
-    Authelia {
-        username: String,
-        token: Option<(String, Instant)>,
-    },
-}
-
-impl Login {
-    fn username(&self) -> &str {
-        match self {
-            Self::Password { username, .. } | Self::Authelia { username, .. } => username,
-        }
-    }
+struct Login {
+    account: vault::Saved,
+    remembered: bool,
 }
 
 #[derive(Default)]
@@ -94,25 +82,19 @@ pub fn account_status(state: State<'_, AccountState>) -> AccountStatus {
 }
 
 #[tauri::command]
-pub fn login(app: AppHandle, username: String, password: String) {
-    start(&app, LoginStep::LoggingIn, move |app| {
-        let session = Site::new(app).open_session(username.trim(), &password)?;
-        Ok(Login::Password {
-            username: session.0,
-            session: session.1,
-        })
+pub fn login(app: AppHandle, username: String, password: String, remember: bool) {
+    start(&app, LoginStep::LoggingIn, remember, move |app| {
+        let site = Site::new(app);
+        let session = site.open_session(username.trim(), &password)?;
+        let credentials = site.play_token_of_session(&session);
+        site.close_session(&session);
+        credentials
     });
 }
 
 #[tauri::command]
-pub fn login_with_authelia(app: AppHandle) {
-    start(&app, LoginStep::WaitingForBrowser, |app| {
-        let credentials = ask_browser(app)?;
-        Ok(Login::Authelia {
-            username: credentials.username,
-            token: Some((credentials.token, Instant::now())),
-        })
-    });
+pub fn login_with_authelia(app: AppHandle, remember: bool) {
+    start(&app, LoginStep::WaitingForBrowser, remember, ask_browser);
 }
 
 /// Abandonne l'attente du navigateur.
@@ -125,13 +107,27 @@ pub fn cancel_login(state: State<'_, AccountState>) {
 pub fn logout(app: AppHandle) {
     let login = app.state::<AccountState>().login.lock().unwrap().take();
     publish(&app, LoginStep::LoggedOut, None);
-    if let Some(Login::Password { session, .. }) = login {
-        thread::spawn(move || Site::new(&app).close_session(&session));
+    if let Some(login) = login {
+        thread::spawn(move || {
+            if login.remembered {
+                vault::clear();
+            }
+            Site::new(&app).forget(&login.account.key);
+        });
     }
 }
 
-/// Demande au serveur s'il propose Authelia. Sans réponse, le bouton n'apparaît pas.
-pub fn load_options(app: &AppHandle) {
+/// Au lancement : la connexion gardée, et le bouton Authelia si le serveur la propose.
+pub fn restore(app: &AppHandle) {
+    if let Some(account) = vault::load() {
+        log::info!("Still logged in as {}", account.username);
+        let login = Login {
+            account,
+            remembered: true,
+        };
+        *app.state::<AccountState>().login.lock().unwrap() = Some(login);
+        publish(app, LoginStep::LoggedIn, None);
+    }
     let label = Site::new(app).authelia_label();
     let state = app.state::<AccountState>();
     let status = {
@@ -142,45 +138,29 @@ pub fn load_options(app: &AppHandle) {
     emit(app, status);
 }
 
+/// À la fermeture : une clé qu'on ne garde pas ne doit plus rien ouvrir.
+pub fn stop(app: &AppHandle) {
+    let login = app.state::<AccountState>().login.lock().unwrap().take();
+    if let Some(login) = login.filter(|login| !login.remembered) {
+        Site::new(app).forget(&login.account.key);
+    }
+}
+
 /// De quoi entrer en jeu avec le compte connecté. None s'il n'y en a pas, ou plus : la page redemande la connexion.
 pub fn credentials(app: &AppHandle) -> Option<Credentials> {
     let state = app.state::<AccountState>();
-    let result = {
-        let mut login = state.login.lock().unwrap();
-        match login.as_mut()? {
-            Login::Password { session, .. } => {
-                let session = session.clone();
-                drop(login);
-                Site::new(app).play_token(&session)
-            }
-            Login::Authelia { username, token } => match token.take() {
-                Some((token, received)) if received.elapsed() < TOKEN_LIFETIME => Ok(Credentials {
-                    username: username.clone(),
-                    token,
-                }),
-                // Jeton déjà utilisé : le navigateur en redonne un, sans rien demander s'il est encore connecté.
-                _ => {
-                    drop(login);
-                    publish(app, LoginStep::WaitingForBrowser, None);
-                    ask_browser(app)
-                }
-            },
-        }
-    };
-    match result {
+    let key = state.login.lock().unwrap().as_ref()?.account.key.clone();
+    match Site::new(app).play_token(&key) {
         Ok(credentials) => {
-            // Le joueur a pu changer de compte dans son navigateur.
-            if let Some(Login::Authelia { username, .. }) = state.login.lock().unwrap().as_mut() {
-                username.clone_from(&credentials.username);
-            }
             publish(app, LoginStep::LoggedIn, None);
             Some(credentials)
         }
         Err(problem) => {
             log::warn!("No play token: {problem:?}");
-            // Serveur muet : la session est peut-être encore bonne, on la garde.
+            // Serveur muet : la connexion est peut-être encore bonne, on la garde.
             let step = if problem == Some(LoginProblem::Expired) {
                 *state.login.lock().unwrap() = None;
+                vault::clear();
                 LoginStep::LoggedOut
             } else {
                 LoginStep::LoggedIn
@@ -197,7 +177,8 @@ type Attempt<T> = Result<T, Option<LoginProblem>>;
 fn start(
     app: &AppHandle,
     step: LoginStep,
-    attempt: impl FnOnce(&AppHandle) -> Attempt<Login> + Send + 'static,
+    remember: bool,
+    attempt: impl FnOnce(&AppHandle) -> Attempt<Credentials> + Send + 'static,
 ) {
     {
         let state = app.state::<AccountState>();
@@ -213,17 +194,35 @@ fn start(
     }
     publish(app, step, None);
     let app = app.clone();
-    thread::spawn(move || match attempt(&app) {
-        Ok(login) => {
-            log::info!("Logged in as {}", login.username());
-            *app.state::<AccountState>().login.lock().unwrap() = Some(login);
-            publish(&app, LoginStep::LoggedIn, None);
-        }
-        Err(problem) => {
-            log::warn!("Not logged in: {problem:?}");
-            publish(&app, LoginStep::LoggedOut, problem);
+    thread::spawn(move || {
+        let account = attempt(&app).and_then(|credentials| Site::new(&app).remember(&credentials));
+        match account {
+            Ok(account) => {
+                log::info!("Logged in as {}", account.username);
+                let remembered = remember && save(&account);
+                *app.state::<AccountState>().login.lock().unwrap() = Some(Login {
+                    account,
+                    remembered,
+                });
+                let problem = (remember && !remembered).then_some(LoginProblem::CannotRemember);
+                publish(&app, LoginStep::LoggedIn, problem);
+            }
+            Err(problem) => {
+                log::warn!("Not logged in: {problem:?}");
+                publish(&app, LoginStep::LoggedOut, problem);
+            }
         }
     });
+}
+
+fn save(account: &vault::Saved) -> bool {
+    match vault::save(account) {
+        Ok(()) => true,
+        Err(error) => {
+            log::warn!("Login not kept: {error}");
+            false
+        }
+    }
 }
 
 fn ask_browser(app: &AppHandle) -> Attempt<Credentials> {
@@ -250,7 +249,7 @@ fn publish(app: &AppHandle, step: LoginStep, problem: Option<LoginProblem>) {
         .lock()
         .unwrap()
         .as_ref()
-        .map(|login| login.username().to_string());
+        .map(|login| login.account.username.clone());
     let status = {
         let mut status = state.status.lock().unwrap();
         status.step = step;
@@ -285,12 +284,7 @@ impl Site {
         }
     }
 
-    /// Nom du compte, tel que le serveur l'écrit, et session.
-    fn open_session(&self, username: &str, password: &str) -> Attempt<(String, String)> {
-        #[derive(Deserialize)]
-        struct Account {
-            username: String,
-        }
+    fn open_session(&self, username: &str, password: &str) -> Attempt<String> {
         let body = serde_json::json!({ "username": username, "password": password });
         let response = self
             .http
@@ -300,31 +294,55 @@ impl Site {
             .send()
             .map_err(unreachable)?;
         let response = check(response, LoginProblem::InvalidCredentials)?;
-        let session = session_cookie(&response).ok_or(Some(LoginProblem::Unreachable))?;
-        let account: Account = parse(response)?;
-        Ok((account.username, session))
+        session_cookie(&response).ok_or(Some(LoginProblem::Unreachable))
     }
 
-    fn play_token(&self, session: &str) -> Attempt<Credentials> {
-        #[derive(Deserialize)]
-        struct PlayToken {
-            username: String,
-            token: String,
-        }
-        let response = self
+    fn play_token_of_session(&self, session: &str) -> Attempt<Credentials> {
+        let request = self
             .http
             .post(format!("{}/api/session/play-token", self.server))
-            .header(COOKIE, format!("{SESSION_COOKIE}={session}"))
+            .header(COOKIE, format!("{SESSION_COOKIE}={session}"));
+        self.read_play_token(request)
+    }
+
+    /// Échange un jeton de jeu contre la clé qui en donnera d'autres.
+    fn remember(&self, credentials: &Credentials) -> Attempt<vault::Saved> {
+        let body =
+            serde_json::json!({ "username": credentials.username, "token": credentials.token });
+        let response = self
+            .http
+            .post(format!("{}/api/launcher/login", self.server))
+            .header("Content-Type", "application/json")
+            .body(body.to_string())
             .send()
             .map_err(unreachable)?;
-        let token: PlayToken = parse(check(response, LoginProblem::Expired)?)?;
-        if !browser::is_valid(&token.username, &token.token) {
+        parse(check(response, LoginProblem::Expired)?)
+    }
+
+    fn play_token(&self, key: &str) -> Attempt<Credentials> {
+        let request = self
+            .http
+            .post(format!("{}/api/launcher/play-token", self.server))
+            .header(AUTHORIZATION, format!("Bearer {key}"));
+        self.read_play_token(request)
+    }
+
+    fn read_play_token(&self, request: RequestBuilder) -> Attempt<Credentials> {
+        let response = request.send().map_err(unreachable)?;
+        let credentials: Credentials = parse(check(response, LoginProblem::Expired)?)?;
+        if !browser::is_valid(&credentials.username, &credentials.token) {
             return Err(Some(LoginProblem::Unreachable));
         }
-        Ok(Credentials {
-            username: token.username,
-            token: token.token,
-        })
+        Ok(credentials)
+    }
+
+    fn forget(&self, key: &str) {
+        let _ = self
+            .http
+            .delete(format!("{}/api/launcher/login", self.server))
+            .header(AUTHORIZATION, format!("Bearer {key}"))
+            .timeout(EXIT_TIMEOUT)
+            .send();
     }
 
     fn close_session(&self, session: &str) {
@@ -426,7 +444,7 @@ mod tests {
              {\"id\":1,\"username\":\"Player\"}",
         );
         let session = site.open_session("player", "se\"cret").ok().unwrap();
-        assert_eq!(session, ("Player".into(), "abc123".into()));
+        assert_eq!(session, "abc123");
         let request = request.join().unwrap();
         assert!(request.starts_with("POST /api/session "));
         assert!(request.contains(r#""password":"se\"cret""#));
@@ -447,19 +465,36 @@ mod tests {
     }
 
     #[test]
-    fn gets_a_play_token_with_the_session() {
+    fn exchanges_the_first_play_token_for_a_key() {
+        let (site, request) = site(
+            "HTTP/1.1 200 OK\nConnection: close\n\n{\"username\":\"player\",\"key\":\"longkey\"}",
+        );
+        let credentials = Credentials {
+            username: "Player".into(),
+            token: "~abcdefgh12".into(),
+        };
+        let account = site.remember(&credentials).ok().unwrap();
+        assert_eq!(account.username, "player");
+        assert_eq!(account.key, "longkey");
+        let request = request.join().unwrap();
+        assert!(request.starts_with("POST /api/launcher/login "));
+        assert!(request.contains(r#""token":"~abcdefgh12""#));
+    }
+
+    #[test]
+    fn gets_a_play_token_with_the_key() {
         let (site, request) = site(
             "HTTP/1.1 200 OK\nConnection: close\n\n{\"username\":\"player\",\"token\":\"~abcdefgh12\"}",
         );
         let credentials = site.play_token("abc123").ok().unwrap();
         assert_eq!(credentials.token, "~abcdefgh12");
         let request = request.join().unwrap().to_lowercase();
-        assert!(request.starts_with("post /api/session/play-token "));
-        assert!(request.contains("cookie: emu129_session=abc123"));
+        assert!(request.starts_with("post /api/launcher/play-token "));
+        assert!(request.contains("authorization: bearer abc123"));
     }
 
     #[test]
-    fn asks_to_log_in_again_when_the_session_is_gone() {
+    fn asks_to_log_in_again_when_the_key_is_gone() {
         let (site, _) = site("HTTP/1.1 401 Unauthorized\nConnection: close\n\n{}");
         let problem = site.play_token("old").err();
         assert_eq!(problem, Some(Some(LoginProblem::Expired)));

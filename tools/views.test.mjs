@@ -66,7 +66,7 @@ test("every play and login problem has a message", () => {
   const plays = variants("game/play.rs", "PlayProblem");
   const logins = variants("account.rs", "LoginProblem");
   assert.equal(plays.length, 3);
-  assert.equal(logins.length, 7);
+  assert.equal(logins.length, 8);
   const usual = gameView(installed, closed, loggedOut).title;
   for (const problem of plays) assert.notEqual(gameView(installed, { windows: 0, problem }, loggedOut).title, usual);
   for (const problem of logins) assert.notEqual(gameView(installed, closed, { ...loggedOut, problem }).title, usual);

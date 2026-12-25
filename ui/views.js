@@ -62,6 +62,7 @@ const LOGIN_PROBLEMS = {
   browserTimeout: "Le navigateur n'a pas répondu à temps. Recommence.",
   cannotOpenBrowser: "Impossible d'ouvrir ton navigateur. Connecte-toi avec le mot de passe du jeu.",
   unreachable: "Le serveur ne répond pas. Réessaie dans un moment.",
+  cannotRemember: "Connecté, mais ce système ne peut pas garder ta connexion.",
 };
 
 /** Jeu installé : connexion, prêt à jouer, ou en train. */

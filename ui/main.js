@@ -30,6 +30,7 @@ function show(view) {
   else progress.removeAttribute("value");
   for (const id of BUTTONS) element(id).hidden = !view.buttons?.includes(id);
   element("login").hidden = !view.login;
+  element("remember-choice").hidden = !view.login;
   element("authelia").textContent = account.autheliaLabel ?? "";
 }
 
@@ -56,13 +57,14 @@ async function follow(name, read, apply) {
   refresh();
 }
 
+const remember = () => element("remember").checked;
 for (const [id, command] of Object.entries(COMMANDS)) {
-  element(id).addEventListener("click", () => core.invoke(command));
+  element(id).addEventListener("click", () => core.invoke(command, id === "authelia" ? { remember: remember() } : {}));
 }
 element("logs").addEventListener("click", () => core.invoke("open_logs"));
 element("login").addEventListener("submit", (submit) => {
   submit.preventDefault();
-  core.invoke("login", { username: element("username").value, password: element("password").value });
+  core.invoke("login", { username: element("username").value, password: element("password").value, remember: remember() });
   element("password").value = "";
 });
 

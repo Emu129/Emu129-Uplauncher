@@ -182,7 +182,7 @@ pub fn open_logs(app: AppHandle) {
 /// Au lancement, une fois l'Uplauncher à jour. `play` : ouvre le jeu aussitôt, s'il est installé.
 pub fn run(app: &AppHandle, play: bool) {
     let handle = app.clone();
-    thread::spawn(move || account::load_options(&handle));
+    thread::spawn(move || account::restore(&handle));
     in_background(app, move |app| {
         let directory = match read_settings(app).game_directory {
             Some(directory) => directory,

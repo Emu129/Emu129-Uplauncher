@@ -10,7 +10,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.23"
 flate2 = "1"
+getrandom = "0.4"
 fs4 = "1"
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
 log = "0.4"
 minisign-verify = "0.3"
 # Mêmes versions et même TLS que tauri-plugin-updater, déjà dans le programme.

@@ -5,6 +5,8 @@ mod install;
 mod manifest;
 mod play;
 
+pub use install::http_client;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -15,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+use crate::account;
 
 use error::{Error, Result};
 use install::{Check, Installed, Progress, Source, Space};
@@ -132,7 +136,35 @@ pub fn play_status(state: State<'_, PlayState>) -> PlayStatus {
 /// Ouvre une fenêtre du jeu, en plus de celles qui le sont déjà.
 #[tauri::command]
 pub fn play(app: AppHandle) {
+    in_background(&app, play_with_account);
+}
+
+/// Pour un serveur local, ou le site injoignable : le jeu s'ouvre sur son propre écran de connexion.
+#[tauri::command]
+pub fn play_without_account(app: AppHandle) {
     in_background(&app, |app| open_window(app, &[]));
+}
+
+fn play_with_account(app: &AppHandle) -> Result<()> {
+    // Avant de demander un jeton, qui ne vaut que quelques minutes.
+    recheck(app)?;
+    let Some(credentials) = account::credentials(app) else {
+        return Ok(());
+    };
+    open_window(
+        app,
+        &[
+            format!("-PhtmlLogin={}", credentials.username),
+            format!("-PhtmlPassword={}", credentials.token),
+            "-PhtmlConfiguration=Perso".into(),
+            "-PhtmlServer=En ligne".into(),
+        ],
+    )
+}
+
+/// Adresse du site : jeu, comptes et relais.
+pub fn server(app: &AppHandle) -> String {
+    source(app).map_or_else(|_| String::new(), |source| source.server())
 }
 
 /// Montre le dossier des journaux : Uplauncher, relais et jeu.
@@ -149,6 +181,8 @@ pub fn open_logs(app: AppHandle) {
 
 /// Au lancement, une fois l'Uplauncher à jour. `play` : ouvre le jeu aussitôt, s'il est installé.
 pub fn run(app: &AppHandle, play: bool) {
+    let handle = app.clone();
+    thread::spawn(move || account::restore(&handle));
     in_background(app, move |app| {
         let directory = match read_settings(app).game_directory {
             Some(directory) => directory,
@@ -173,18 +207,23 @@ pub fn stop(app: &AppHandle) {
     state.session.lock().unwrap().close_all();
 }
 
-fn open_window(app: &AppHandle, parameters: &[String]) -> Result<()> {
-    let directory = directory(app);
+/// Remet le jeu à jour si l'Uplauncher est ouvert depuis longtemps, sauf si on y joue déjà.
+fn recheck(app: &AppHandle) -> Result<()> {
     let last_check = app.state::<GameState>().0.lock().unwrap().last_check;
     if !is_playing(app) && last_check.is_none_or(|last| last.elapsed() > RECHECK_DELAY) {
-        install(app, &directory, Check::Quick)?;
+        install(app, &directory(app), Check::Quick)?;
     }
+    Ok(())
+}
+
+fn open_window(app: &AppHandle, parameters: &[String]) -> Result<()> {
+    recheck(app)?;
     let paths = Paths {
-        game: directory,
+        game: directory(app),
         player: player_directory(app)?,
         logs: app.path().app_log_dir().map_err(no_directory)?,
     };
-    let server = source(app)?.server();
+    let server = server(app);
     let opened = {
         let state = app.state::<PlayState>();
         let mut session = state.session.lock().unwrap();

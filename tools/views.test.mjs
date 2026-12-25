@@ -32,23 +32,44 @@ test("progress is a percentage", () => {
   assert.equal(updateView({ step: "downloading", version: "1.2.3", percent: 40 }).progress, 40);
 });
 
-test("an installed game can be played and repaired", () => {
-  const status = { step: "installed", version: "1.0.3", directory: "/games", problem: null };
-  assert.deepEqual(gameView(status).buttons, ["play", "repair"]);
-  assert.deepEqual(gameView({ ...status, problem: "network" }).buttons, ["play", "retry", "repair"]);
-  assert.deepEqual(gameView(status, { windows: 1, problem: null }).buttons, ["another"]);
-  assert.match(gameView(status, { windows: 2, problem: null }).title, /^2 fenêtres/);
+const installed = { step: "installed", version: "1.0.3", directory: "/games", problem: null };
+const closed = { windows: 0, problem: null };
+const loggedOut = { step: "loggedOut", username: null, problem: null, autheliaLabel: null };
+const loggedIn = { ...loggedOut, step: "loggedIn", username: "Player" };
+
+test("the player logs in, then plays", () => {
+  const view = gameView(installed, closed, loggedOut);
+  assert.equal(view.login, true);
+  assert.deepEqual(view.buttons, ["offline", "repair"]);
+  assert.deepEqual(gameView(installed, closed, { ...loggedOut, autheliaLabel: "Authelia" }).buttons,
+    ["authelia", "offline", "repair"]);
+  assert.deepEqual(gameView(installed, closed, { ...loggedOut, step: "waitingForBrowser" }).buttons, ["cancel"]);
+  const ready = gameView(installed, closed, loggedIn);
+  assert.match(ready.title, /Player/);
+  assert.equal(ready.login, false);
+  assert.deepEqual(ready.buttons, ["play", "logout", "repair"]);
 });
 
-test("every play problem has a message", () => {
-  const source = readFileSync(join(import.meta.dirname, "../src-tauri/src/game/play.rs"), "utf8");
-  const [, variants] = /pub enum PlayProblem \{([^}]+)\}/.exec(source);
-  const names = [...variants.matchAll(/^    (\w+),$/gm)].map(([, name]) => name[0].toLowerCase() + name.slice(1));
-  assert.equal(names.length, 3);
-  const status = { step: "installed", version: "1.0.3", directory: "/games", problem: null };
-  for (const problem of names) {
-    assert.doesNotMatch(gameView(status, { windows: 0, problem }).title, /prêt/, problem);
-  }
+test("a second window can be opened, but not a repair", () => {
+  assert.deepEqual(gameView(installed, { windows: 1, problem: null }, loggedIn).buttons, ["another", "logout"]);
+  assert.match(gameView(installed, { windows: 2, problem: null }, loggedIn).title, /^2 fenêtres/);
+});
+
+/** Valeurs d'une énumération Rust, telles que la page les reçoit. */
+function variants(file, name) {
+  const source = readFileSync(join(import.meta.dirname, "../src-tauri/src", file), "utf8");
+  const [, body] = new RegExp(`pub enum ${name} \\{([^}]+)\\}`).exec(source);
+  return [...body.matchAll(/^    (\w+),$/gm)].map(([, variant]) => variant[0].toLowerCase() + variant.slice(1));
+}
+
+test("every play and login problem has a message", () => {
+  const plays = variants("game/play.rs", "PlayProblem");
+  const logins = variants("account.rs", "LoginProblem");
+  assert.equal(plays.length, 3);
+  assert.equal(logins.length, 8);
+  const usual = gameView(installed, closed, loggedOut).title;
+  for (const problem of plays) assert.notEqual(gameView(installed, { windows: 0, problem }, loggedOut).title, usual);
+  for (const problem of logins) assert.notEqual(gameView(installed, closed, { ...loggedOut, problem }).title, usual);
 });
 
 test("every error of the program has a message", () => {
@@ -58,6 +79,6 @@ test("every error of the program has a message", () => {
   for (const reason of codes) {
     assert.ok(gameView({ step: "failed", reason, directory: "/games" }).title, reason);
     const kept = gameView({ step: "installed", version: "1.0.3", directory: "/games", problem: reason });
-    assert.match(kept.title, /pas mis à jour/, reason);
+    assert.match(kept.details, /pas mis à jour/, reason);
   }
 });

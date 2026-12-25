@@ -1,9 +1,11 @@
 // Pas de console derrière la fenêtre sous Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod game;
 mod self_update;
 
+use account::AccountState;
 use game::{GameState, PlayState};
 use self_update::UpdateState;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
@@ -35,6 +37,7 @@ fn main() {
         .manage(UpdateState::default())
         .manage(GameState::default())
         .manage(PlayState::default())
+        .manage(AccountState::default())
         .invoke_handler(tauri::generate_handler![
             self_update::update_status,
             game::game_status,
@@ -44,7 +47,13 @@ fn main() {
             game::retry_game,
             game::play_status,
             game::play,
-            game::open_logs
+            game::play_without_account,
+            game::open_logs,
+            account::account_status,
+            account::login,
+            account::login_with_authelia,
+            account::cancel_login,
+            account::logout
         ])
         .on_window_event(|window, event| {
             // Le relais vit avec l'Uplauncher : tant qu'on joue, fermer sa fenêtre ne fait que la cacher.
@@ -69,7 +78,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("cannot start the uplauncher");
     app.run(|app, event| match event {
-        RunEvent::Exit => game::stop(app),
+        RunEvent::Exit => {
+            game::stop(app);
+            account::stop(app);
+        }
         // Clic sur l'icône du Dock.
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_window(app),
@@ -77,7 +89,7 @@ fn main() {
     });
 }
 
-fn show_window(app: &AppHandle) {
+pub fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();

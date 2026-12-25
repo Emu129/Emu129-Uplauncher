@@ -45,7 +45,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
-  # Sur chaque système : vraie installation d'une version, puis vraie mise à jour (tools/check-self-update.mjs).
+  # Sur chaque système : vraie installation d'une version, puis vraie mise à jour et installation d'un jeu de test (tools/check-uplauncher.mjs).
   test:
     strategy:
       fail-fast: false
@@ -67,14 +67,17 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked
-      - name: Install a version, then let it update itself
+      # Sur chaque système : dossiers, verrous et remplacements de fichiers n'y marchent pas pareil.
+      - name: Test the Rust code
+        working-directory: src-tauri
+        run: cargo test --locked
+      - name: Install a version, let it update itself, then install a game
         shell: bash
         env:
           SCREENSHOT: ${{ github.workspace }}/screenshot-${{ matrix.name }}.png
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x800x24" node tools/check-self-update.mjs
-          else node tools/check-self-update.mjs; fi
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x800x24" node tools/check-uplauncher.mjs
+          else node tools/check-uplauncher.mjs; fi
       - uses: actions/upload-artifact@v7
         if: always() && runner.os != 'Windows'
         with:

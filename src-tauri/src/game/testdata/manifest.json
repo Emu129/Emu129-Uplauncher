@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "version": "1.0.99",
+  "server": "https://dofus.rawz06.fr",
+  "client": {
+    "list": {
+      "url": "files.txt",
+      "size": 2523778,
+      "sha256": "77f58864529e7d24310932e971c3f49c48ea3b10d0cd9472082dc2355b706143"
+    },
+    "files": 25558,
+    "totalSize": 499572558,
+    "archive": "client.tar",
+    "filesUrl": "../client/",
+    "config": {
+      "url": "config.xml",
+      "size": 2168,
+      "sha256": "ad16bb7861a7888b773b29da564616fcd3baa5841c32bce9bc8f1fa7f0627bf3"
+    }
+  },
+  "platforms": {
+    "windows-x86_64": {
+      "ruffle": {
+        "url": "ruffle-windows-x86_64.tar.gz",
+        "size": 12046729,
+        "sha256": "01de6cac5a19db1164d322c524464e49e6dca852cccb49980a7a0166029b8c42"
+      },
+      "relay": {
+        "url": "relay-windows-x86_64.tar.gz",
+        "size": 25912854,
+        "sha256": "744796260864df920dbc4312853db6c7f07d161fcbb7b42ab735645040f253df"
+      }
+    },
+    "darwin-x86_64": {
+      "ruffle": {
+        "url": "ruffle-darwin-universal.tar.gz",
+        "size": 23528769,
+        "sha256": "ad743599f2dd182abad21279e6bffedc66b1973ec0cd79de8c404f0e5e380174"
+      },
+      "relay": {
+        "url": "relay-darwin-x86_64.tar.gz",
+        "size": 26250625,
+        "sha256": "e9a369dbe5688c8db986e0046ff540b9c36f0c43c058f92370d7d2307b8a3eb9"
+      }
+    },
+    "darwin-aarch64": {
+      "ruffle": {
+        "url": "ruffle-darwin-universal.tar.gz",
+        "size": 23528769,
+        "sha256": "ad743599f2dd182abad21279e6bffedc66b1973ec0cd79de8c404f0e5e380174"
+      },
+      "relay": {
+        "url": "relay-darwin-aarch64.tar.gz",
+        "size": 25095908,
+        "sha256": "5bcc3e4fff594400d876d0cac7411b96ff2dd98e0a5bd99d3b04c555c16a44e6"
+      }
+    },
+    "linux-x86_64": {
+      "ruffle": {
+        "url": "ruffle-linux-x86_64.tar.gz",
+        "size": 14685612,
+        "sha256": "21f1382302fbef287d9d14481855a1f4d3d811d32b195e285bedaeb96ce81908"
+      },
+      "relay": {
+        "url": "relay-linux-x86_64.tar.gz",
+        "size": 29591490,
+        "sha256": "fd1a750ddc91b0e9e1ca8c265f80ade358b1d1f128f2b0e22ce3d20e10f220f2"
+      }
+    }
+  }
+}

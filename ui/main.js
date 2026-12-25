@@ -1,29 +1,50 @@
-// Affiche l'avancement de la mise à jour de l'Uplauncher, menée par src-tauri/src/self_update.rs.
-(async function () {
-  const { core, event } = window.__TAURI__;
-  const statusText = document.getElementById("status");
-  const progress = document.getElementById("progress");
+// Affiche ce que fait le programme : sa propre mise à jour (src-tauri/src/self_update.rs), puis l'installation du jeu
+// (src-tauri/src/game/mod.rs). La page ne décide de rien, elle montre l'état reçu et transmet les clics.
+import { gameView, updateView } from "./views.js";
 
-  function show(status) {
-    const texts = {
-      checking: "Recherche de mises à jour…",
-      downloading: `Téléchargement de la version ${status.version}…`,
-      installing: `Installation de la version ${status.version}…`,
-      upToDate: "L'Uplauncher est à jour.",
-      failed: "Mise à jour impossible pour le moment. Elle sera retentée au prochain lancement.",
-    };
-    statusText.textContent = texts[status.step];
-    progress.hidden = status.step === "upToDate" || status.step === "failed";
-    if (typeof status.percent === "number") progress.value = status.percent;
-    else progress.removeAttribute("value");
-  }
+const { core, event } = window.__TAURI__;
+const element = (id) => document.getElementById(id);
 
+function show(view) {
+  element("status").textContent = view.title;
+  element("details").textContent = view.details ?? "";
+  element("folder").hidden = !view.directory;
+  element("directory").textContent = view.directory ?? "";
+  const progress = element("progress");
+  progress.hidden = view.progress === undefined;
+  if (typeof view.progress === "number") progress.value = view.progress;
+  else progress.removeAttribute("value");
+  for (const id of ["install", "retry", "choose"]) element(id).hidden = !view.buttons?.includes(id);
+}
+
+let update = { step: "checking" };
+let game = { step: "waiting" };
+
+function refresh() {
+  element("update-failed").hidden = update.step !== "failed";
+  show(game.step === "waiting" ? updateView(update) : gameView(game));
+}
+
+/** Suit un état du programme : ses événements, et sa valeur actuelle, car la page a pu manquer les premiers. */
+async function follow(name, read, apply) {
   let received = false;
-  await event.listen("update-status", ({ payload }) => {
+  await event.listen(name, ({ payload }) => {
     received = true;
-    show(payload);
+    apply(payload);
+    refresh();
   });
+  const current = await read();
+  if (!received) apply(current);
+  refresh();
+}
+
+element("install").addEventListener("click", () => core.invoke("install_game"));
+element("retry").addEventListener("click", () => core.invoke("retry_game"));
+element("choose").addEventListener("click", () => core.invoke("choose_directory"));
+
+await follow("game-status", () => core.invoke("game_status"), (status) => { game = status; });
+await follow("update-status", async () => {
   const snapshot = await core.invoke("update_status");
-  document.getElementById("version").textContent = snapshot.version;
-  if (!received) show(snapshot.status);
-})();
+  element("version").textContent = snapshot.version;
+  return snapshot.status;
+}, (status) => { update = status; });

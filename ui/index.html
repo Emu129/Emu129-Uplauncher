@@ -10,11 +10,18 @@
     <img class="emblem" src="emblem.svg" alt="" width="84" height="84">
     <h1>Alaxar</h1>
   </header>
-  <main class="panel" aria-live="polite">
-    <p id="status">Recherche de mises à jour…</p>
+  <main class="panel">
+    <p id="status" aria-live="polite">Recherche de mises à jour…</p>
     <progress id="progress" max="100"></progress>
+    <p id="details" aria-live="polite"></p>
+    <p id="folder" hidden>Dossier : <span id="directory"></span></p>
+    <div class="actions">
+      <button id="install" class="main" hidden>Installer</button>
+      <button id="retry" class="main" hidden>Réessayer</button>
+      <button id="choose" hidden>Changer de dossier…</button>
+    </div>
   </main>
-  <footer>Uplauncher <span id="version"></span></footer>
-  <script src="main.js"></script>
+  <footer>Uplauncher <span id="version"></span><span id="update-failed" hidden> · mise à jour impossible pour le moment, elle sera retentée au prochain lancement</span></footer>
+  <script type="module" src="main.js"></script>
 </body>
 </html>

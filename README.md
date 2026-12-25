@@ -1,17 +1,19 @@
 # Uplauncher d'Alaxar
 
 Le programme que le joueur installe une seule fois. À terme, il installe le jeu, le met à jour, connecte le joueur et
-lance le jeu (epic [EMU129-100](https://rawz06.atlassian.net/browse/EMU129-100)). Pour l'instant, c'est le socle : une
-fenêtre qui s'installe et se met à jour elle-même.
+lance le jeu (epic [EMU129-100](https://rawz06.atlassian.net/browse/EMU129-100)). Pour l'instant, il se met à jour
+lui-même et installe le jeu.
 
 Ce dépôt ne contient aucun fichier d'Ankama.
 
 ## Contenu
 
 - `ui/` : l'écran, une page web sans étape de construction.
-- `src-tauri/` : le programme, en Rust avec [Tauri 2](https://v2.tauri.app). `src/self_update.rs` mène la mise à jour.
+- `src-tauri/` : le programme, en Rust avec [Tauri 2](https://v2.tauri.app). `src/self_update.rs` mène la mise à jour,
+  `src/game/` l'installation du jeu.
 - `tools/update-manifest.mjs` : fabrique `latest.json`, la description de la dernière version.
-- `tools/check-self-update.mjs` : essai réel de la mise à jour sur le système courant.
+- `tools/check-uplauncher.mjs` : essai réel de la mise à jour et de l'installation sur le système courant, avec
+  le petit jeu de `tools/test-game.mjs`.
 
 ## Développer
 
@@ -23,8 +25,9 @@ npm run dev
 npm test
 ```
 
-`node tools/check-self-update.mjs` construit deux versions, installe la première et vérifie qu'elle passe à la seconde.
-Il remplace l'Uplauncher installé sur la machine.
+`node tools/check-uplauncher.mjs` construit deux versions, installe la première et vérifie qu'elle passe à la seconde,
+puis installe un jeu de test en deux fois. Il remplace l'Uplauncher installé sur la machine.
+`cargo test -- --ignored production`, dans `src-tauri`, installe le vrai jeu dans un dossier temporaire.
 
 ## Mise à jour automatique
 
@@ -38,6 +41,18 @@ relance. Sans réseau, il s'ouvre tel quel.
 - Les programmes n'ont pas de certificat Apple ni Windows : le système avertit à la première installation.
 - Journal `uplauncher.log` : `%LOCALAPPDATA%\org.emu129.uplauncher\logs`, `~/Library/Logs/org.emu129.uplauncher` ou
   `~/.local/share/org.emu129.uplauncher/logs`.
+
+## Installation du jeu
+
+Une fois l'Uplauncher à jour, il lit `https://dofus.rawz06.fr/game/manifest.json`, publié par Emu129-client-ruffle et
+signé avec la même clé. Le joueur garde le dossier proposé (dans ses données, sans droit administrateur) ou en choisit un
+autre, voit la taille et la place libre, puis clique sur « Installer ».
+
+- `client/` : les fichiers du jeu ; `ruffle/` et `relay/` : le lecteur et le relais du système ; `.alaxar/` : l'état.
+- Chaque fichier est comparé à son empreinte avant d'être écrit. Abîmé, il est retéléchargé.
+- Après une coupure ou une fermeture, les fichiers déjà bons sont gardés et l'archive reprend au premier qui manque.
+- Un dossier qui contient déjà autre chose n'est jamais mélangé au jeu : un sous-dossier `Alaxar` y est créé.
+- Le dossier choisi est noté dans `settings.json`, dans le dossier de réglages `org.emu129.uplauncher` du joueur.
 
 ## Clé de signature
 

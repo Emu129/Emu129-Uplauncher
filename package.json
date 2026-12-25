@@ -1,6 +1,7 @@
 {
   "name": "emu129-uplauncher",
   "private": true,
+  "type": "module",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

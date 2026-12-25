@@ -68,7 +68,39 @@ progress {
 
 progress::-webkit-progress-bar { background: var(--parchment-dark); }
 progress::-webkit-progress-value { background: linear-gradient(#b5dd52, var(--green)); }
-progress[hidden] { display: none; }
+
+#details { margin: 12px 0 0; }
+
+#folder { margin: 4px 0 0; }
+
+#directory {
+  font-weight: bold;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.actions { display: flex; gap: 12px; margin-top: 18px; }
+
+button {
+  padding: 9px 20px;
+  border: 2px solid var(--wood);
+  border-radius: 8px;
+  background: var(--parchment-dark);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+button.main {
+  background: linear-gradient(#b5dd52, var(--green));
+  color: #22330a;
+  font-weight: bold;
+}
+
+button:hover { filter: brightness(1.07); }
+button:focus-visible { outline: 3px solid var(--wood-light); outline-offset: 2px; }
+
+[hidden] { display: none !important; }
 
 footer {
   padding: 8px 20px;

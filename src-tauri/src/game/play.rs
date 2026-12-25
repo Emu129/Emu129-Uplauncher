@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use super::install;
+use super::manifest::Player;
 
 const RELAY_START_TIMEOUT: Duration = Duration::from_secs(20);
 const RELAY_STOP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -29,6 +30,8 @@ pub enum PlayProblem {
     /// L'ancien client, ou autre chose, occupe les ports du relais.
     PortInUse,
     CannotStart,
+    /// Le lecteur Flash est un programme Intel : une puce Apple a besoin de Rosetta 2.
+    RosettaMissing,
     Crashed,
 }
 
@@ -38,6 +41,8 @@ pub struct Paths {
     /// Réglages et sauvegardes du joueur, hors du jeu : une mise à jour n'y touche jamais.
     pub player: PathBuf,
     pub logs: PathBuf,
+    pub reader: Player,
+    pub flash_trust: PathBuf,
 }
 
 /// Le relais, les fenêtres ouvertes, et de quoi bloquer la mise à jour tant qu'elles le sont.
@@ -62,7 +67,7 @@ impl Session {
         &mut self,
         paths: &Paths,
         server: &str,
-        parameters: &[String],
+        parameters: &[(&str, &str)],
     ) -> Result<(), PlayProblem> {
         if self.relay.as_mut().is_some_and(Relay::is_stopped) {
             log::error!("The relay stopped by itself");
@@ -74,7 +79,11 @@ impl Session {
         let first = self.windows.is_empty();
         let window = open_window(paths, parameters, first).map_err(|error| {
             log::error!("Cannot start the game: {error}");
-            PlayProblem::CannotStart
+            if is_rosetta_missing(&error) {
+                PlayProblem::RosettaMissing
+            } else {
+                PlayProblem::CannotStart
+            }
         });
         match window {
             Ok(window) => {
@@ -203,14 +212,13 @@ impl Relay {
     }
 }
 
-fn open_window(paths: &Paths, parameters: &[String], new_log: bool) -> io::Result<Child> {
-    let program = match std::env::consts::OS {
-        "windows" => "Dofus.exe",
-        "macos" => "Dofus.app/Contents/MacOS/Dofus",
-        _ => "dofus",
-    };
-    let saves = paths.player.join("saves");
-    fs::create_dir_all(&saves)?;
+/// EBADARCH de macOS : programme fait pour un autre processeur.
+fn is_rosetta_missing(error: &io::Error) -> bool {
+    cfg!(target_os = "macos") && error.raw_os_error() == Some(86)
+}
+
+/// `parameters` : ce que le client lit pour se connecter sans rien demander.
+fn open_window(paths: &Paths, parameters: &[(&str, &str)], new_log: bool) -> io::Result<Child> {
     fs::create_dir_all(&paths.logs)?;
     // Un seul journal pour toutes les fenêtres ouvertes ensemble.
     let log = paths.logs.join("game.log");
@@ -218,8 +226,28 @@ fn open_window(paths: &Paths, parameters: &[String], new_log: bool) -> io::Resul
         File::create(&log)?;
     }
     let output = File::options().append(true).open(log)?;
-    command(&paths.game.join("ruffle").join(program))
+    let mut command = match paths.reader {
+        Player::Ruffle => ruffle(paths, parameters)?,
+        Player::Flash => flash(paths, parameters)?,
+    };
+    command
         .current_dir(paths.game.join("client"))
+        .stdin(Stdio::null())
+        .stdout(output.try_clone()?)
+        .stderr(output)
+        .spawn()
+}
+
+fn ruffle(paths: &Paths, parameters: &[(&str, &str)]) -> io::Result<Command> {
+    let program = match std::env::consts::OS {
+        "windows" => "Dofus.exe",
+        "macos" => "Dofus.app/Contents/MacOS/Dofus",
+        _ => "dofus",
+    };
+    let saves = paths.player.join("saves");
+    fs::create_dir_all(&saves)?;
+    let mut command = command(&paths.game.join("ruffle").join(program));
+    command
         .arg("--config")
         .arg(paths.player.join("config"))
         .arg("--save-directory")
@@ -238,14 +266,66 @@ fn open_window(paths: &Paths, parameters: &[String], new_log: bool) -> io::Resul
         // Ouvert comme simple fichier, le client refuse de démarrer.
         .args(["--spoof-url", SPOOFED_URL, "-PallowResize=true"])
         .args(frame_rate(&saves))
-        .args(parameters)
+        .args(
+            parameters
+                .iter()
+                .map(|(name, value)| format!("-P{name}={value}")),
+        )
         .arg("loader.swf")
         // Sans ça, Ruffle signale des dizaines de fois par seconde les écarts du client avec Flash.
-        .env("RUST_LOG", "error")
-        .stdin(Stdio::null())
-        .stdout(output.try_clone()?)
-        .stderr(output)
-        .spawn()
+        .env("RUST_LOG", "error");
+    Ok(command)
+}
+
+/// Le lecteur d'Adobe, sans modification. Il n'a pas d'options : tout passe par l'adresse du client.
+fn flash(paths: &Paths, parameters: &[(&str, &str)]) -> io::Result<Command> {
+    let program = match std::env::consts::OS {
+        "windows" => "flashplayer.exe",
+        "macos" => "Flash Player.app/Contents/MacOS/Flash Player",
+        _ => "flashplayer",
+    };
+    let client = paths.game.join("client");
+    trust(&paths.flash_trust, &client)?;
+    let directory = paths.game.join("flash");
+    let mut command = command(&directory.join(program));
+    command.arg(address(&client.join("loader.swf"), parameters)?);
+    #[cfg(target_os = "linux")]
+    {
+        // Bibliothèques que les systèmes récents n'ont plus, avant celles du joueur.
+        let kept = command
+            .get_envs()
+            .find(|(name, _)| *name == "LD_LIBRARY_PATH")
+            .map_or_else(
+                || std::env::var_os("LD_LIBRARY_PATH"),
+                |(_, value)| value.map(OsString::from),
+            )
+            .unwrap_or_default();
+        let paths = std::iter::once(directory.join("lib"))
+            .chain(std::env::split_paths(&kept).filter(|path| !path.as_os_str().is_empty()));
+        let paths = std::env::join_paths(paths).map_err(io::Error::other)?;
+        command.env("LD_LIBRARY_PATH", paths);
+    }
+    Ok(command)
+}
+
+/// Sans cette autorisation, qui ne vaut que pour le dossier du client, il refuse de démarrer. La marque du début
+/// (BOM) dit à Flash que le chemin est en UTF-8 : il peut contenir des accents.
+fn trust(directory: &Path, client: &Path) -> io::Result<()> {
+    fs::create_dir_all(directory)?;
+    let client = client.to_string_lossy();
+    fs::write(directory.join("alaxar.cfg"), format!("\u{feff}{client}\n"))
+}
+
+fn address(file: &Path, parameters: &[(&str, &str)]) -> io::Result<String> {
+    let mut url = reqwest::Url::from_file_path(file)
+        .map_err(|()| io::Error::other(format!("not a full path: {}", file.display())))?;
+    if !parameters.is_empty() {
+        url.query_pairs_mut().extend_pairs(parameters);
+    }
+    // Une espace, et pas un « + », que Flash garderait peut-être tel quel.
+    let query = url.query().map(|query| query.replace('+', "%20"));
+    url.set_query(query.as_deref());
+    Ok(url.into())
 }
 
 /// Le pack Remastered est fait pour 60 images/s. La cadence d'un film Flash est fixée au démarrage : Ruffle est donc
@@ -368,6 +448,8 @@ mod tests {
             game,
             player: folder.path().join("player"),
             logs: folder.path().join("logs"),
+            reader: Player::Ruffle,
+            flash_trust: folder.path().join("trust"),
         };
         (folder, paths)
     }
@@ -402,6 +484,34 @@ mod tests {
         let (_folder, paths) = fake_game("echo PORT_IN_USE; exit 3");
         let result = Session::default().open(&paths, "https://localhost", &[]);
         assert_eq!(result, Err(PlayProblem::PortInUse));
+    }
+
+    #[test]
+    fn flash_receives_the_login_in_its_address() {
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        let file = Path::new(root)
+            .join("mes jeux")
+            .join("é+")
+            .join("loader.swf");
+        let address = address(
+            &file,
+            &[("htmlServer", "En ligne"), ("htmlPassword", "~a+&b")],
+        );
+        let address = address.unwrap();
+        assert!(address.starts_with("file:///"));
+        assert!(address.ends_with("?htmlServer=En%20ligne&htmlPassword=%7Ea%2B%26b"));
+        assert!(address.contains("/mes%20jeux/%C3%A9"));
+        let path = reqwest::Url::parse(&address).unwrap().to_file_path();
+        assert_eq!(path.unwrap(), file);
+    }
+
+    #[test]
+    fn flash_trusts_only_the_folder_of_the_client() {
+        let folder = tempfile::tempdir().unwrap();
+        let client = Path::new("/jeux/é/client");
+        trust(&folder.path().join("trust"), client).unwrap();
+        let written = fs::read_to_string(folder.path().join("trust/alaxar.cfg")).unwrap();
+        assert_eq!(written, "\u{feff}/jeux/é/client\n");
     }
 
     #[test]

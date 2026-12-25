@@ -97,6 +97,16 @@ label { display: block; margin-top: 12px; }
 
 label input { flex: none; margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--wood); }
 
+select {
+  margin-left: 6px;
+  padding: 5px 8px;
+  border: 2px solid var(--wood);
+  border-radius: 8px;
+  background: #fffaf0;
+  color: inherit;
+  font: inherit;
+}
+
 .actions { display: flex; gap: 12px; margin-top: 18px; }
 
 button {
@@ -116,7 +126,7 @@ button.main {
 }
 
 button:hover { filter: brightness(1.07); }
-button:focus-visible, input:focus-visible { outline: 3px solid var(--wood-light); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--wood-light); outline-offset: 2px; }
 
 button.link {
   float: right;

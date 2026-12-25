@@ -31,6 +31,8 @@ function show(view) {
   for (const id of BUTTONS) element(id).hidden = !view.buttons?.includes(id);
   element("login").hidden = !view.login;
   element("remember-choice").hidden = !view.login;
+  element("player-choice").hidden = !view.player;
+  if (view.player) element("player").value = view.player;
   element("authelia").textContent = account.autheliaLabel ?? "";
 }
 
@@ -61,6 +63,7 @@ const remember = () => element("remember").checked;
 for (const [id, command] of Object.entries(COMMANDS)) {
   element(id).addEventListener("click", () => core.invoke(command, id === "authelia" ? { remember: remember() } : {}));
 }
+element("player").addEventListener("change", ({ target }) => core.invoke("choose_player", { player: target.value }));
 element("logs").addEventListener("click", () => core.invoke("open_logs"));
 element("login").addEventListener("submit", (submit) => {
   submit.preventDefault();

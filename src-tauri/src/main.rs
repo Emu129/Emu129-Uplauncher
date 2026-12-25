@@ -45,6 +45,7 @@ fn main() {
             game::install_game,
             game::repair_game,
             game::retry_game,
+            game::choose_player,
             game::play_status,
             game::play,
             game::play_without_account,

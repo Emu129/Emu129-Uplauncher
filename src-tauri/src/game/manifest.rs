@@ -8,7 +8,7 @@ use std::path::{Component, Path};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use minisign_verify::{PublicKey, Signature};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::error::{Error, Result};
 
@@ -36,8 +36,44 @@ pub struct Client {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Components {
-    pub ruffle: Download,
-    pub relay: Download,
+    pub(super) ruffle: Download,
+    /// Absent des versions publiées avant lui.
+    flash: Option<Download>,
+    relay: Download,
+}
+
+/// Programme qui ouvre le client. Les deux lisent les mêmes fichiers du jeu.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Player {
+    #[default]
+    Ruffle,
+    Flash,
+}
+
+impl Player {
+    /// Son dossier dans celui du jeu, et son nom dans installed.json.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ruffle => "ruffle",
+            Self::Flash => "flash",
+        }
+    }
+}
+
+impl Components {
+    pub fn has_flash(&self) -> bool {
+        self.flash.is_some()
+    }
+
+    /// Ce qu'il faut pour jouer avec `player`. Ruffle est toujours là : c'est lui qui sert si Flash n'est pas proposé.
+    pub fn wanted(&self, player: Player) -> Vec<(&'static str, &Download)> {
+        let mut wanted = vec![("ruffle", &self.ruffle), ("relay", &self.relay)];
+        if let (Player::Flash, Some(flash)) = (player, &self.flash) {
+            wanted.push((player.name(), flash));
+        }
+        wanted
+    }
 }
 
 /// Un fichier à télécharger. L'adresse est relative à celle de manifest.json.

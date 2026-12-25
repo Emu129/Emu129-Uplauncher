@@ -115,7 +115,7 @@ impl Game {
         });
         let key = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
         let public_key = STANDARD.encode(key.pk.to_box().unwrap().to_string());
-        let mut source = Source::new(&base, &public_key, PLATFORM).unwrap();
+        let mut source = Source::new(&base, &public_key, PLATFORM, Player::Ruffle).unwrap();
         // Les tests tournent sur la machine : aucun proxy.
         source.http = Http::builder().no_proxy().build().unwrap();
         let files = (0..count)
@@ -150,6 +150,7 @@ impl Game {
         }
         let ruffle = component(&format!("ruffle {version}"));
         let relay = component(&format!("relay {version}"));
+        let flash = component(&format!("flash {version}"));
         let manifest = json!({
             "format": 1,
             "version": version,
@@ -164,6 +165,7 @@ impl Game {
             "platforms": { PLATFORM: {
                 "ruffle": add("ruffle.tar.gz", ruffle),
                 "relay": add("relay.tar.gz", relay),
+                "flash": add("flash.tar.gz", flash),
             } },
         });
         let manifest = manifest.to_string().into_bytes();
@@ -485,6 +487,37 @@ fn does_not_update_a_game_being_played() {
 }
 
 #[test]
+fn downloads_flash_only_when_chosen() {
+    let mut game = Game::new(3);
+    let installed = game.install().unwrap();
+    assert!(installed.has_flash);
+    assert_eq!(installed.player(Player::Flash), Player::Ruffle);
+    assert_eq!(game.site.count("/game/flash.tar.gz"), 0);
+    let ruffle_only = game.source.manifest().unwrap();
+    let space = |game: &Game| game.source.space(&ruffle_only, game.folder.path()).unwrap();
+    let download = space(&game).download;
+
+    // Les fichiers communs restent en place.
+    game.requests();
+    game.source.player = Player::Flash;
+    assert!(space(&game).download > download);
+    let installed = game.install().unwrap();
+    assert_eq!(installed.player(Player::Flash), Player::Flash);
+    assert_eq!(installed.player(Player::Ruffle), Player::Ruffle);
+    assert_eq!(
+        game.requests(),
+        ["/game/flash.tar.gz", MANIFEST[0], MANIFEST[1]]
+    );
+    game.assert_complete();
+    assert!(game.installed_file("flash/bin/run").is_file());
+
+    game.source.player = Player::Ruffle;
+    game.install().unwrap();
+    game.assert_complete();
+    assert!(!game.installed_file("flash").exists());
+}
+
+#[test]
 fn announces_the_space_before_downloading() {
     let game = Game::new(3);
     let mut manifest = game.source.manifest().unwrap();
@@ -536,6 +569,7 @@ fn production_installs() {
         config["plugins"]["game"]["url"].as_str().unwrap(),
         config["plugins"]["updater"]["pubkey"].as_str().unwrap(),
         "linux-x86_64",
+        Player::Ruffle,
     )
     .unwrap();
     let folder = TempDir::new().unwrap();

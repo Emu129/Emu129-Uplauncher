@@ -113,7 +113,9 @@ function kill(name) {
   }
 }
 const stopAll = () => kill("Alaxar");
-const stopGame = () => kill(platform === "linux" ? "dofus" : "Dofus");
+const stopGame = () => {
+  for (const name of [platform === "linux" ? "dofus" : "Dofus", platform === "darwin" ? "Flash Player" : "flashplayer"]) kill(name);
+};
 
 const isRelayOpen = () => new Promise((resolve) => {
   const socket = connect(14500, "127.0.0.1", () => { socket.destroy(); resolve(true); });
@@ -309,6 +311,17 @@ try {
     stopAll();
     await waitForRelayToStop();
     stopGame();
+    // Le même jeu avec le lecteur Flash, téléchargé en plus.
+    writeFileSync(settingsFile, JSON.stringify({ gameDirectory: realDirectory, player: "flash" }));
+    await launchAndExpect(program, ["0 files and 1 components", "Game window opened"], 120, ["--play"]);
+    await sleep(40_000);
+    printScreen("flash");
+    console.log(readLog());
+    if (readLog().includes("Game window closed")) throw new Error("Flash closed by itself");
+    if (platform === "darwin") execFileSync("codesign", ["--verify", "--strict", join(realDirectory, "flash", "Flash Player.app")]);
+    stopGame();
+    await waitForLog(["Game window closed", "Relay stopped"], 20);
+    stopAll();
     writeFileSync(settingsFile, JSON.stringify({ gameDirectory }));
   }
 

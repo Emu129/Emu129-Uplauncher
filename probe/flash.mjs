@@ -28,10 +28,10 @@ if (createHash("sha256").update(readFileSync(join(work, file))).digest("hex") !=
 const trust = win ? join(process.env.APPDATA, "Macromedia", "Flash Player", "#Security", "FlashPlayerTrust")
   : join(homedir(), "Library/Preferences/Macromedia/Flash Player/#Security/FlashPlayerTrust");
 mkdirSync(trust, { recursive: true });
-writeFileSync(join(trust, "alaxar.cfg"), join(work, "client") + "\n");
+writeFileSync(join(trust, "alaxar.cfg"), "\ufeff" + join(work, "client") + "\n");
 const relay = spawn(join(work, "relay", "bin", win ? "java.exe" : "java"), ["-m", "relay/relay.Relay", "https://dofus.rawz06.fr", "--serve"], { stdio: ["pipe", "inherit", "inherit"] });
 await sleep(6000);
-const url = pathToFileURL(join(work, "client", "loader.swf")).href + "?htmlLogin=nobody&htmlPassword=~bad&htmlConfiguration=Perso&htmlServer=En%20ligne";
+const url = pathToFileURL(join(work, "client", "loader.swf")).href + "?htmlConfiguration=Perso&htmlServer=En%20ligne&htmlLogin=nobody&htmlPassword=~bad";
 let app;
 if (!win) {
   const out = execFileSync("hdiutil", ["attach", "-nobrowse", "-readonly", join(work, file)], { encoding: "utf8" });
@@ -42,7 +42,6 @@ if (!win) {
 }
 const attempts = win ? { direct: [join(work, file), [url]] } : {
   direct: [join(app, "Contents/MacOS/Flash Player"), [url]],
-  open: ["open", ["-n", "-W", "-a", app, url]],
 };
 for (const [name, [program, args]] of Object.entries(attempts)) {
   const child = spawn(program, args, { cwd: join(work, "client"), stdio: "inherit" });

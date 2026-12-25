@@ -1,7 +1,8 @@
 //! Met un dossier au niveau du jeu publié : première installation, reprise, mise à jour ou réparation.
 //!
 //!   client/   fichiers du jeu          ruffle/   lecteur, pour ce système
-//!   relay/    relais vers le serveur   .alaxar/  état de l'installation
+//!   relay/    relais vers le serveur   flash/    lecteur d'Adobe, si le joueur le choisit
+//!   .alaxar/  état de l'installation
 //!
 //! Tout se prépare dans .alaxar/update/, puis se met en place d'un coup, sans réseau : jusque-là, la version
 //! installée reste utilisable. Il n'y a pas d'état du téléchargement à tenir : ce qui est déjà préparé est comparé à
@@ -23,11 +24,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::error::{Error, Result};
-use super::manifest::{parse_files, Download, GameFile, Manifest};
+use super::manifest::{parse_files, Download, GameFile, Manifest, Player};
 
 const STATE_DIRECTORY: &str = ".alaxar";
 const UPDATE_DIRECTORY: &str = "update";
-const COMPONENTS: [&str; 2] = ["ruffle", "relay"];
 const CONFIG: &str = "config.xml";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Sans aucune donnée reçue pendant ce temps, la connexion est considérée comme coupée.
@@ -44,7 +44,7 @@ const PARALLEL_DOWNLOADS: usize = 8;
 const TAR_BLOCK: u64 = 512;
 /// Taille d'un bloc de disque : un petit fichier en occupe un entier.
 const DISK_BLOCK: u64 = 4096;
-/// Place prise par Ruffle ou le relais une fois extraits, par rapport à leur archive (mesuré : 3,3 au plus).
+/// Place prise par un composant une fois extrait, par rapport à leur archive (mesuré : 3,3 au plus).
 const UNPACKED_RATIO: u64 = 4;
 const DISK_MARGIN: u64 = 100_000_000;
 
@@ -63,6 +63,9 @@ pub struct Installed {
     config: String,
     /// Empreinte de l'archive de chaque composant.
     components: BTreeMap<String, String>,
+    /// Cette version propose aussi le lecteur Flash.
+    #[serde(default)]
+    pub has_flash: bool,
 }
 
 impl Installed {
@@ -70,17 +73,27 @@ impl Installed {
         read_json(&directory.join(STATE_DIRECTORY).join("installed.json"))
     }
 
-    fn of(manifest: &Manifest, platform: &str) -> Result<Self> {
-        let components = manifest.components(platform)?;
+    /// Lecteur avec lequel ouvrir le jeu : celui du joueur, si son installation a pu se faire.
+    pub fn player(&self, wanted: Player) -> Player {
+        if self.components.contains_key(wanted.name()) {
+            wanted
+        } else {
+            Player::default()
+        }
+    }
+
+    fn of(manifest: &Manifest, source: &Source) -> Result<Self> {
+        let components = manifest.components(&source.platform)?;
         Ok(Self {
             version: manifest.version.clone(),
             list: manifest.client.list.sha256.clone(),
             config: manifest.client.config.sha256.clone(),
-            components: COMPONENTS
-                .iter()
-                .zip([&components.ruffle, &components.relay])
-                .map(|(name, download)| (name.to_string(), download.sha256.clone()))
+            components: components
+                .wanted(source.player)
+                .into_iter()
+                .map(|(name, download)| (name.into(), download.sha256.clone()))
                 .collect(),
+            has_flash: components.has_flash(),
         })
     }
 
@@ -139,15 +152,17 @@ pub struct Source {
     base: Url,
     public_key: String,
     platform: String,
+    player: Player,
 }
 
 impl Source {
-    pub fn new(base: &str, public_key: &str, platform: &str) -> Result<Self> {
+    pub fn new(base: &str, public_key: &str, platform: &str, player: Player) -> Result<Self> {
         Ok(Self {
             http: http_client(),
             base: Url::parse(base).map_err(|e| Error::Network(e.to_string()))?,
             public_key: public_key.into(),
             platform: platform.into(),
+            player,
         })
     }
 
@@ -168,7 +183,8 @@ impl Source {
 
     pub fn space(&self, manifest: &Manifest, directory: &Path) -> Result<Space> {
         let components = manifest.components(&self.platform)?;
-        let archives = components.ruffle.size + components.relay.size;
+        let wanted = components.wanted(self.player);
+        let archives: u64 = wanted.iter().map(|(_, download)| download.size).sum();
         let client = &manifest.client;
         Ok(Space {
             download: client.total_size + archives,
@@ -335,7 +351,7 @@ pub fn install(
         }
     }
     place(directory)?;
-    Installed::of(&manifest, &source.platform)
+    Installed::of(&manifest, source)
 }
 
 /// À garder tant que le jeu est ouvert : la mise à jour attend. Plusieurs fenêtres peuvent le tenir ensemble.
@@ -388,7 +404,7 @@ fn prepare(
     on_progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<()> {
     let components = manifest.components(&source.platform)?;
-    let target = Installed::of(manifest, &source.platform)?;
+    let target = Installed::of(manifest, source)?;
     let previous = Installed::read(directory).unwrap_or_default();
     let previous_files = previous.files(directory);
     let client = directory.join("client");
@@ -419,9 +435,9 @@ fn prepare(
     };
     let mut missing = select(&changed, |index| !is_intact(&staged_client, &files[index]));
 
-    let wanted: Vec<(&str, &Download)> = COMPONENTS
+    let wanted: Vec<(&str, &Download)> = components
+        .wanted(source.player)
         .into_iter()
-        .zip([&components.ruffle, &components.relay])
         .filter(|(name, download)| {
             check == Check::Full
                 || previous.components.get(*name) != Some(&download.sha256)
@@ -552,6 +568,16 @@ fn place(directory: &Path) -> Result<()> {
             }
             fs::rename(staged, target)?;
         }
+    }
+    // Lecteur que le joueur n'utilise plus.
+    let unused = directory.join(Player::Flash.name());
+    if !ready
+        .installed
+        .components
+        .contains_key(Player::Flash.name())
+        && unused.exists()
+    {
+        fs::remove_dir_all(unused)?;
     }
     let list = update.join("files.txt");
     if list.is_file() {

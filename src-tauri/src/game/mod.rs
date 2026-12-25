@@ -22,6 +22,7 @@ use crate::account;
 
 use error::{Error, Result};
 use install::{Check, Installed, Progress, Source, Space};
+use manifest::Player;
 use play::{Paths, PlayProblem, Session};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
@@ -54,6 +55,9 @@ pub enum GameStatus {
         directory: PathBuf,
         /// Pourquoi la mise à jour ou la réparation n'a pas pu se faire. Le jeu reste utilisable.
         problem: Option<&'static str>,
+        /// Lecteur avec lequel le jeu s'ouvrira.
+        player: Player,
+        has_flash: bool,
     },
     Failed {
         reason: &'static str,
@@ -91,6 +95,8 @@ struct Game {
 #[serde(rename_all = "camelCase")]
 struct Settings {
     game_directory: Option<PathBuf>,
+    #[serde(default)]
+    player: Player,
 }
 
 #[tauri::command]
@@ -120,6 +126,20 @@ pub fn install_game(app: AppHandle) {
 #[tauri::command]
 pub fn repair_game(app: AppHandle) {
     in_background(&app, |app| install(app, &directory(app), Check::Full));
+}
+
+/// Change de lecteur : télécharge Flash s'il est choisi, le retire sinon.
+#[tauri::command]
+pub fn choose_player(app: AppHandle, player: Player) {
+    in_background(&app, move |app| {
+        if is_playing(app) {
+            return Ok(());
+        }
+        log::info!("Player chosen: {}", player.name());
+        let settings = read_settings(app);
+        write_settings(app, &Settings { player, ..settings })?;
+        install(app, &directory(app), Check::Quick)
+    });
 }
 
 /// Reprend après une erreur : l'installation si elle avait commencé, sinon la proposition d'installer.
@@ -154,10 +174,11 @@ fn play_with_account(app: &AppHandle) -> Result<()> {
     open_window(
         app,
         &[
-            format!("-PhtmlLogin={}", credentials.username),
-            format!("-PhtmlPassword={}", credentials.token),
-            "-PhtmlConfiguration=Perso".into(),
-            "-PhtmlServer=En ligne".into(),
+            // Le jeton en dernier : Flash affiche le début de cette adresse dans sa fenêtre.
+            ("htmlConfiguration", "Perso"),
+            ("htmlServer", "En ligne"),
+            ("htmlLogin", &credentials.username),
+            ("htmlPassword", &credentials.token),
         ],
     )
 }
@@ -216,10 +237,13 @@ fn recheck(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-fn open_window(app: &AppHandle, parameters: &[String]) -> Result<()> {
+fn open_window(app: &AppHandle, parameters: &[(&str, &str)]) -> Result<()> {
     recheck(app)?;
+    let game = directory(app);
     let paths = Paths {
-        game: directory(app),
+        reader: chosen_player(app, &Installed::read(&game).unwrap_or_default()),
+        flash_trust: flash_trust_directory(app)?,
+        game,
         player: player_directory(app)?,
         logs: app.path().app_log_dir().map_err(no_directory)?,
     };
@@ -273,6 +297,25 @@ fn publish_play(app: &AppHandle, problem: Option<PlayProblem>) {
     }
 }
 
+/// Où Flash lit les dossiers qui ont le droit d'aller sur le réseau.
+fn flash_trust_directory(app: &AppHandle) -> Result<PathBuf> {
+    let paths = app.path();
+    let home = || paths.home_dir().map_err(no_directory);
+    let flash = match std::env::consts::OS {
+        "windows" => paths
+            .data_dir()
+            .map_err(no_directory)?
+            .join("Macromedia/Flash Player"),
+        "macos" => home()?.join("Library/Preferences/Macromedia/Flash Player"),
+        _ => home()?.join(".macromedia/Flash_Player"),
+    };
+    Ok(flash.join("#Security").join("FlashPlayerTrust"))
+}
+
+fn chosen_player(app: &AppHandle, installed: &Installed) -> Player {
+    installed.player(read_settings(app).player)
+}
+
 /// Réglages du joueur, avec ceux de l'ancien client de bureau la première fois.
 fn player_directory(app: &AppHandle) -> Result<PathBuf> {
     let paths = app.path();
@@ -324,7 +367,11 @@ fn propose(app: &AppHandle, chosen: &Path) -> Result<()> {
 
 fn install(app: &AppHandle, directory: &Path, check: Check) -> Result<()> {
     publish(app, GameStatus::Checking);
-    write_settings(app, directory)?;
+    let settings = Settings {
+        game_directory: Some(directory.into()),
+        ..read_settings(app)
+    };
+    write_settings(app, &settings)?;
     let previous = Installed::read(directory);
     let last = Mutex::new(None::<Instant>);
     let result = source(app).and_then(|source| {
@@ -362,6 +409,8 @@ fn show_installed(
             version: installed.version.clone(),
             directory: directory.into(),
             problem,
+            player: chosen_player(app, installed),
+            has_flash: installed.has_flash,
         },
     );
 }
@@ -436,6 +485,7 @@ fn source(app: &AppHandle) -> Result<Source> {
             },
             std::env::consts::ARCH
         ),
+        read_settings(app).player,
     )
 }
 
@@ -452,14 +502,11 @@ fn read_settings(app: &AppHandle) -> Settings {
         .unwrap_or_default()
 }
 
-fn write_settings(app: &AppHandle, directory: &Path) -> Result<()> {
-    let settings = Settings {
-        game_directory: Some(directory.into()),
-    };
+fn write_settings(app: &AppHandle, settings: &Settings) -> Result<()> {
     let path = settings_path(app)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(path, serde_json::to_vec_pretty(&settings).unwrap())?;
+    fs::write(path, serde_json::to_vec_pretty(settings).unwrap())?;
     Ok(())
 }

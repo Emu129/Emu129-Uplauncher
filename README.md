@@ -61,7 +61,7 @@ autre, voit la taille et la place libre, puis clique sur « Installer ».
 - Sans réseau, ou si la mise à jour échoue, le jeu installé reste utilisable.
 - `.alaxar/lock` est verrouillé pendant l'installation. Un programme qui utilise le jeu doit le verrouiller aussi (en
   partagé) : la mise à jour attendra qu'il soit fermé.
-- Le dossier choisi est noté dans `settings.json`, dans le dossier de réglages `org.emu129.uplauncher` du joueur.
+- Le dossier et le lecteur choisis sont notés dans `settings.json`, dans le dossier de réglages `org.emu129.uplauncher` du joueur.
 
 ## Lancement du jeu
 
@@ -74,6 +74,17 @@ ouvre une fenêtre de plus, avec le même relais.
   copiés la première fois.
 - Le bouton « Journaux » ouvre le dossier de `uplauncher.log`, `relay.log` et `game.log`.
 - `Alaxar --play` lance le jeu dès qu'il est à jour, sans cliquer.
+
+### Ruffle ou Flash
+
+« Lecteur du jeu » choisit Ruffle (par défaut) ou le lecteur Flash d'Adobe. Les deux ouvrent les mêmes fichiers de
+`client/` : passer à Flash ne télécharge que le lecteur (`flash/`, 10 Mo au plus), revenir à Ruffle le supprime.
+
+- Flash n'a pas d'options : la connexion passe dans l'adresse du client (`loader.swf?htmlLogin=…`), que Flash affiche en
+  partie dans sa fenêtre sous Mac et Linux. Le jeton ne sert qu'une fois.
+- `alaxar.cfg`, dans le dossier `#Security/FlashPlayerTrust` de Flash, autorise le dossier du client à aller sur le réseau.
+- Flash range lui-même ses réglages du jeu : ils ne sont pas partagés avec Ruffle.
+- Sur Mac, c'est un programme Intel : une puce M a besoin de Rosetta 2.
 
 Pour essayer le vrai jeu sur les trois systèmes : Actions, Build, Run workflow, avec « real_game ». Chaque essai le
 télécharge trois fois sur le serveur, il ne tourne donc pas à chaque PR.

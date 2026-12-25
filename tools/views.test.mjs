@@ -32,7 +32,7 @@ test("progress is a percentage", () => {
   assert.equal(updateView({ step: "downloading", version: "1.2.3", percent: 40 }).progress, 40);
 });
 
-const installed = { step: "installed", version: "1.0.3", directory: "/games", problem: null };
+const installed = { step: "installed", version: "1.0.3", directory: "/games", problem: null, player: "ruffle", hasFlash: true };
 const closed = { windows: 0, problem: null };
 const loggedOut = { step: "loggedOut", username: null, problem: null, autheliaLabel: null };
 const loggedIn = { ...loggedOut, step: "loggedIn", username: "Player" };
@@ -55,6 +55,12 @@ test("a second window can be opened, but not a repair", () => {
   assert.match(gameView(installed, { windows: 2, problem: null }, loggedIn).title, /^2 fenêtres/);
 });
 
+test("the player can be changed when the game is closed", () => {
+  assert.equal(gameView({ ...installed, player: "flash" }, closed, loggedIn).player, "flash");
+  assert.equal(gameView(installed, { windows: 1, problem: null }, loggedIn).player, undefined);
+  assert.equal(gameView({ ...installed, hasFlash: false }, closed, loggedIn).player, undefined);
+});
+
 /** Valeurs d'une énumération Rust, telles que la page les reçoit. */
 function variants(file, name) {
   const source = readFileSync(join(import.meta.dirname, "../src-tauri/src", file), "utf8");
@@ -65,7 +71,7 @@ function variants(file, name) {
 test("every play and login problem has a message", () => {
   const plays = variants("game/play.rs", "PlayProblem");
   const logins = variants("account.rs", "LoginProblem");
-  assert.equal(plays.length, 3);
+  assert.equal(plays.length, 4);
   assert.equal(logins.length, 8);
   const usual = gameView(installed, closed, loggedOut).title;
   for (const problem of plays) assert.notEqual(gameView(installed, { windows: 0, problem }, loggedOut).title, usual);

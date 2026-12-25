@@ -31,6 +31,8 @@ const PROBLEMS = {
 const PLAY_PROBLEMS = {
   portInUse: ["Un autre client Dofus est ouvert.", "Ferme l'ancien client de bureau, puis réessaie."],
   cannotStart: ["Le jeu n'a pas pu s'ouvrir.", "Essaie « Réparer ». Si ça ne suffit pas, les journaux disent pourquoi."],
+  rosettaMissing: ["Flash Player a besoin de Rosetta 2 sur ce Mac.",
+    "Dans le Terminal, lance : softwareupdate --install-rosetta. Sinon, choisis Ruffle."],
   crashed: ["Le jeu s'est fermé tout seul.", "Essaie « Réparer ». Si ça ne suffit pas, les journaux disent pourquoi."],
 };
 /** Erreurs qu'un autre dossier peut régler. */
@@ -100,6 +102,8 @@ function readyView(status, play, account) {
     details: advice ?? details,
     buttons,
     login: !loggedIn,
+    // Pas pendant le jeu : le changement remplace des fichiers.
+    player: status.hasFlash && play.windows === 0 ? status.player : undefined,
   };
 }
 

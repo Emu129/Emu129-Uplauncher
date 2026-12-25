@@ -3,7 +3,8 @@
 //  2. installe la 0.0.1 comme un joueur ;
 //  3. lui propose une 0.0.2 signée par une autre clé : elle doit la refuser et rester en 0.0.1 ;
 //  4. lui propose la vraie 0.0.2 : elle doit s'installer, se relancer et se dire à jour ;
-//  5. installe un petit jeu de test, en fermant l'Uplauncher au milieu : il doit reprendre et finir au lancement suivant.
+//  5. installe un petit jeu de test, en fermant l'Uplauncher au milieu : il doit reprendre et finir au lancement suivant ;
+//  6. publie une nouvelle version de ce jeu, puis arrête le serveur : le jeu se met à jour, puis s'ouvre sans réseau.
 //
 //   node tools/check-uplauncher.mjs
 //
@@ -138,12 +139,16 @@ const otherKey = generateKey("other.key");
 const oldVersion = build(OLD, key);
 const newVersion = build(NEW, key);
 const updatePackage = packageOf(newVersion);
-const game = createTestGame({ version: "1.0.7", directory: join(work, "published"), sign: (file) => sign(file, key) });
+const createGame = (version) =>
+  createTestGame({ version, directory: join(work, "published"), sign: (file) => sign(file, key) });
+let game = createGame("1.0.7");
 const gameDirectory = join(work, "game");
-const isInstalled = ([path, content]) => {
-  const file = join(gameDirectory, "client", path);
+const isIn = (directory) => ([path, content]) => {
+  const file = join(gameDirectory, directory, path);
   return existsSync(file) && readFileSync(file).equals(content);
 };
+const isInstalled = isIn("client");
+const isPrepared = isIn(".alaxar/update/client");
 
 let signature = "";
 const server = createServer((request, response) => {
@@ -207,13 +212,13 @@ try {
   game.stallArchiveAfter = 8_000_000;
   await launchAndExpect(program, ["Resuming the installation", `Installing the game ${game.version}`], 60);
   const deadline = Date.now() + 30_000;
-  while (game.files.filter(isInstalled).length < 300) {
+  while (game.files.filter(isPrepared).length < 300) {
     if (Date.now() > deadline) throw new Error("The game files are not being installed");
     await sleep(500);
   }
   stopAll();
   await sleep(1000);
-  if (game.files.every(isInstalled)) throw new Error("The installation was not interrupted");
+  if (game.files.some(isInstalled)) throw new Error("The installation was not interrupted");
 
   console.log("\n== Game installation, resumed");
   game.stallArchiveAfter = null;
@@ -225,7 +230,28 @@ try {
   for (const file of ["client/config.xml", "ruffle/dofus", "relay/bin/java"]) {
     if (!existsSync(join(gameDirectory, file))) throw new Error(`${file} is missing`);
   }
-  console.log("Self-update and game installation work");
+  stopAll();
+  await sleep(1000);
+
+  console.log("\n== Game update");
+  const oldFiles = game.files.map(([path]) => path);
+  game = createGame("1.0.8");
+  await launchAndExpect(program, [`Installing the game ${game.version}: 1 files`, `Game ${game.version} ready`], 60);
+  console.log(readLog());
+  if (!game.files.every(isInstalled)) throw new Error("The game was not updated");
+  if (game.archiveStarts.length > 0) throw new Error("The whole game was downloaded again");
+  const removed = oldFiles.filter((path) => !game.files.some(([current]) => current === path));
+  if (removed.length !== 1 || existsSync(join(gameDirectory, "client", removed[0]))) {
+    throw new Error(`Old files were not removed: ${removed}`);
+  }
+  stopAll();
+  await sleep(1000);
+
+  console.log("\n== Without network");
+  server.close();
+  server.closeAllConnections();
+  await launchAndExpect(program, ["Update failed", "Game kept as it is", `Game ${game.version} ready`], 60);
+  console.log("Self-update, game installation and game update work");
 } catch (error) {
   failure = error;
   console.error(error, `\nLog:\n${readLog()}`);

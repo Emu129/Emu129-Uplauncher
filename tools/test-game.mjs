@@ -29,8 +29,10 @@ const tar = (entries) => Buffer.concat([...entries, Buffer.alloc(2 * BLOCK)]);
  * @returns les fichiers du jeu et `respond(request, response)`, qui les sert sous /game/ et /client/
  */
 export function createTestGame({ version, directory, sign }) {
+  // D'une version à l'autre, seul le dernier fichier change, de nom et de contenu.
   const files = Array.from({ length: 1000 }, (_, i) =>
     [`data/file ${String(i).padStart(4, "0")}.swf`, Buffer.alloc(20_000, `content ${i} `)]);
+  files.push([`data/version ${version}.swf`, Buffer.from(version)]);
   const entries = files.map(([path, content]) => tarEntry(path, content));
   const published = new Map(files.map(([path, content]) => [`/client/${path}`, content]));
   const publish = (name, data) => {

@@ -32,9 +32,19 @@ test("progress is a percentage", () => {
   assert.equal(updateView({ step: "downloading", version: "1.2.3", percent: 40 }).progress, 40);
 });
 
+test("an installed game can always be repaired", () => {
+  const status = { step: "installed", version: "1.0.3", directory: "/games", problem: null };
+  assert.deepEqual(gameView(status).buttons, ["repair"]);
+  assert.deepEqual(gameView({ ...status, problem: "network" }).buttons, ["retry", "repair"]);
+});
+
 test("every error of the program has a message", () => {
   const source = readFileSync(join(import.meta.dirname, "../src-tauri/src/game/error.rs"), "utf8");
   const codes = [...source.matchAll(/Self::\w+(?:\(_\)| \{ \.\. \})? => "(\w+)"/g)].map((match) => match[1]);
   assert.equal(codes.length, 8);
-  for (const reason of codes) assert.ok(gameView({ step: "failed", reason, directory: "/games" }).title, reason);
+  for (const reason of codes) {
+    assert.ok(gameView({ step: "failed", reason, directory: "/games" }).title, reason);
+    const kept = gameView({ step: "installed", version: "1.0.3", directory: "/games", problem: reason });
+    assert.match(kept.title, /pas mis à jour/, reason);
+  }
 });

@@ -2,7 +2,7 @@
 
 Le programme que le joueur installe une seule fois. À terme, il installe le jeu, le met à jour, connecte le joueur et
 lance le jeu (epic [EMU129-100](https://rawz06.atlassian.net/browse/EMU129-100)). Pour l'instant, il se met à jour
-lui-même et installe le jeu.
+lui-même, installe le jeu et le tient à jour.
 
 Ce dépôt ne contient aucun fichier d'Ankama.
 
@@ -26,7 +26,8 @@ npm test
 ```
 
 `node tools/check-uplauncher.mjs` construit deux versions, installe la première et vérifie qu'elle passe à la seconde,
-puis installe un jeu de test en deux fois. Il remplace l'Uplauncher installé sur la machine.
+puis
+installe un jeu de test en deux fois et le met à jour. Il remplace l'Uplauncher installé sur la machine.
 `cargo test -- --ignored production`, dans `src-tauri`, installe le vrai jeu dans un dossier temporaire.
 
 ## Mise à jour automatique
@@ -42,7 +43,7 @@ relance. Sans réseau, il s'ouvre tel quel.
 - Journal `uplauncher.log` : `%LOCALAPPDATA%\org.emu129.uplauncher\logs`, `~/Library/Logs/org.emu129.uplauncher` ou
   `~/.local/share/org.emu129.uplauncher/logs`.
 
-## Installation du jeu
+## Installation et mise à jour du jeu
 
 Une fois l'Uplauncher à jour, il lit `https://dofus.rawz06.fr/game/manifest.json`, publié par Emu129-client-ruffle et
 signé avec la même clé. Le joueur garde le dossier proposé (dans ses données, sans droit administrateur) ou en choisit un
@@ -52,6 +53,14 @@ autre, voit la taille et la place libre, puis clique sur « Installer ».
 - Chaque fichier est comparé à son empreinte avant d'être écrit. Abîmé, il est retéléchargé.
 - Après une coupure ou une fermeture, les fichiers déjà bons sont gardés et l'archive reprend au premier qui manque.
 - Un dossier qui contient déjà autre chose n'est jamais mélangé au jeu : un sous-dossier `Alaxar` y est créé.
+- À chaque lancement, la nouvelle liste est comparée à celle de la version installée : seuls les fichiers et composants
+  modifiés sont téléchargés. Ceux qui n'existent plus sont supprimés, ceux du joueur ne sont pas touchés.
+- Tout se prépare dans `.alaxar/update/` et se met en place à la fin : une mise à jour interrompue laisse l'ancienne
+  version. Si c'est la mise en place qui est interrompue, elle se termine au lancement suivant, même sans réseau.
+- « Réparer » relit tous les fichiers, retélécharge ceux qui sont abîmés et remet Ruffle et le relais à neuf.
+- Sans réseau, ou si la mise à jour échoue, le jeu installé reste utilisable.
+- `.alaxar/lock` est verrouillé pendant l'installation. Un programme qui utilise le jeu doit le verrouiller aussi (en
+  partagé) : la mise à jour attendra qu'il soit fermé.
 - Le dossier choisi est noté dans `settings.json`, dans le dossier de réglages `org.emu129.uplauncher` du joueur.
 
 ## Clé de signature

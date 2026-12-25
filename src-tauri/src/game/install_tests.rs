@@ -14,6 +14,7 @@ use tempfile::TempDir;
 use super::*;
 
 const PLATFORM: &str = "test-platform";
+const MANIFEST: [&str; 2] = ["/game/manifest.json", "/game/manifest.json.sig"];
 
 #[derive(Default)]
 struct Site {
@@ -177,7 +178,23 @@ impl Game {
     }
 
     fn install(&self) -> Result<Installed> {
-        install(&self.source, self.folder.path(), &|_| {})
+        self.run(Check::Quick)
+    }
+
+    fn run(&self, check: Check) -> Result<Installed> {
+        install(&self.source, self.folder.path(), check, &|_| {})
+    }
+
+    /// Chemins demandés au serveur depuis le dernier appel, triés.
+    fn requests(&self) -> Vec<String> {
+        let requests = std::mem::take(&mut *self.site.requests.lock().unwrap());
+        let mut paths: Vec<String> = requests.into_iter().map(|(path, _)| path).collect();
+        paths.sort_unstable();
+        paths
+    }
+
+    fn installed_file(&self, path: &str) -> PathBuf {
+        self.folder.path().join(path)
     }
 
     fn assert_complete(&self) {
@@ -188,6 +205,7 @@ impl Game {
         for file in ["client/config.xml", "ruffle/bin/run", "relay/bin/run"] {
             assert!(self.folder.path().join(file).is_file(), "{file}");
         }
+        assert!(!self.installed_file(".alaxar/update").exists());
     }
 }
 
@@ -208,12 +226,17 @@ fn component(content: &str) -> Vec<u8> {
 fn installs_everything_and_reports_progress() {
     let game = Game::new(400);
     let last = Mutex::new(Progress::default());
-    let installed = install(&game.source, game.folder.path(), &|progress| {
-        let mut last = last.lock().unwrap();
-        if progress.done >= last.done {
-            *last = progress;
-        }
-    })
+    let installed = install(
+        &game.source,
+        game.folder.path(),
+        Check::Quick,
+        &|progress| {
+            let mut last = last.lock().unwrap();
+            if progress.done >= last.done {
+                *last = progress;
+            }
+        },
+    )
     .unwrap();
 
     game.assert_complete();
@@ -248,34 +271,154 @@ fn restarts_the_archive_when_the_server_cannot_resume() {
 }
 
 #[test]
-fn a_new_run_only_downloads_what_is_missing_or_damaged() {
+fn an_up_to_date_game_downloads_nothing() {
     let game = Game::new(400);
     game.install().unwrap();
-    let client = game.folder.path().join("client");
-    let damaged = client.join(&game.files[7].0);
+    game.requests();
+    game.install().unwrap();
+    assert_eq!(game.requests(), MANIFEST);
+    game.assert_complete();
+}
+
+#[test]
+fn an_update_only_downloads_what_changed() {
+    let mut game = Game::new(400);
+    game.install().unwrap();
+    let old = game.files.remove(3).0;
+    game.files
+        .push(("new/folder/map.swf".into(), b"map".to_vec()));
+    game.files[0].1 = b"changed".to_vec();
+    game.files.sort();
+    let player_file = game.installed_file("client/data/player.txt");
+    fs::write(&player_file, "mine").unwrap();
+    game.publish("1.0.2");
+    game.requests();
+
+    assert_eq!(game.install().unwrap().version, "1.0.2");
+    game.assert_complete();
+    assert_eq!(
+        game.requests(),
+        [
+            "/client/data/my file 0000.swf",
+            "/client/new/folder/map.swf",
+            "/game/files.txt",
+            "/game/manifest.json",
+            "/game/manifest.json.sig",
+            // Les composants de test portent le numéro de version : ils changent à chaque fois.
+            "/game/relay.tar.gz",
+            "/game/ruffle.tar.gz",
+        ]
+    );
+    let ruffle = fs::read_to_string(game.installed_file("ruffle/bin/run")).unwrap();
+    assert_eq!(ruffle, "ruffle 1.0.2");
+    assert!(!game.installed_file("client").join(old).exists());
+    assert_eq!(fs::read_to_string(player_file).unwrap(), "mine");
+
+    // Un fichier retiré emporte son dossier s'il est vide.
+    game.files.retain(|(path, _)| !path.starts_with("new/"));
+    game.publish("1.0.3");
+    game.install().unwrap();
+    assert!(!game.installed_file("client/new").exists());
+    game.assert_complete();
+}
+
+#[test]
+fn an_interrupted_update_leaves_the_old_version() {
+    let mut game = Game::new(3);
+    game.install().unwrap();
+    let old_file = game.installed_file("client").join(&game.files[1].0);
+    let old_content = fs::read(&old_file).unwrap();
+    game.files[1].1 = b"changed".to_vec();
+    game.publish("1.0.2");
+    let manifest = game.source.manifest().unwrap();
+
+    // Préparée, mais fermée avant la mise en place... et même avant la fin de la préparation.
+    prepare(
+        &game.source,
+        &manifest,
+        game.folder.path(),
+        Check::Quick,
+        &|_| {},
+    )
+    .unwrap();
+    assert_eq!(fs::read(&old_file).unwrap(), old_content);
+    fs::remove_file(ready_path(game.folder.path())).unwrap();
+    assert_eq!(
+        Installed::read(game.folder.path()).unwrap().version,
+        "1.0.1"
+    );
+    let ruffle = fs::read_to_string(game.installed_file("ruffle/bin/run")).unwrap();
+    assert_eq!(ruffle, "ruffle 1.0.1");
+
+    // Le passage suivant garde ce qui était préparé.
+    game.requests();
+    game.install().unwrap();
+    game.assert_complete();
+    let requests = game.requests();
+    assert!(!requests
+        .iter()
+        .any(|path| path.ends_with(".gz") || path.starts_with("/client/")));
+}
+
+#[test]
+fn finishes_an_interrupted_placement_without_network() {
+    let mut game = Game::new(3);
+    game.install().unwrap();
+    for (_, content) in &mut game.files {
+        *content = b"changed".to_vec();
+    }
+    game.publish("1.0.2");
+    let manifest = game.source.manifest().unwrap();
+    let folder = game.folder.path();
+    prepare(&game.source, &manifest, folder, Check::Quick, &|_| {}).unwrap();
+    // Coupé après le premier fichier et entre le retrait et le remplacement de Ruffle.
+    let first = &game.files[0].0;
+    let staged = folder.join(".alaxar/update/client").join(first);
+    fs::rename(staged, folder.join("client").join(first)).unwrap();
+    fs::remove_dir_all(folder.join("ruffle")).unwrap();
+    assert!(is_half_placed(folder));
+
+    game.site.files.lock().unwrap().clear();
+    assert!(matches!(game.install(), Err(Error::Network(_))));
+    assert!(!is_half_placed(folder));
+    assert_eq!(Installed::read(folder).unwrap().version, "1.0.2");
+    game.assert_complete();
+}
+
+#[test]
+fn repairs_missing_and_damaged_files() {
+    let game = Game::new(400);
+    game.install().unwrap();
+    let damaged = game.installed_file("client").join(&game.files[7].0);
     let mut content = fs::read(&damaged).unwrap();
     content[0] ^= 1;
     fs::write(damaged, content).unwrap();
-    fs::remove_file(client.join(&game.files[9].0)).unwrap();
-    game.site.requests.lock().unwrap().clear();
+    fs::write(game.installed_file("relay/bin/run"), "damaged").unwrap();
+    fs::remove_file(game.installed_file("client").join(&game.files[9].0)).unwrap();
+    game.requests();
 
+    // Un lancement normal voit le fichier absent, la réparation voit aussi les abîmés.
     game.install().unwrap();
+    assert_eq!(game.requests()[0], "/client/data/my file 0009.swf");
+    game.run(Check::Full).unwrap();
     game.assert_complete();
-    let requests = game.site.requests.lock().unwrap();
-    let mut client: Vec<&str> = requests
-        .iter()
-        .map(|(path, _)| path.as_str())
-        .filter(|path| path.starts_with("/client/"))
-        .collect();
-    client.sort_unstable();
-    assert_eq!(
-        client,
-        [
-            "/client/data/my file 0007.swf",
-            "/client/data/my file 0009.swf"
-        ]
-    );
-    assert!(!requests.iter().any(|(path, _)| path.contains(".tar")));
+    let requests = game.requests();
+    assert_eq!(requests[0], "/client/data/my file 0007.swf");
+    assert!(requests[1].starts_with("/game/"));
+    let relay = fs::read_to_string(game.installed_file("relay/bin/run")).unwrap();
+    assert_eq!(relay, "relay 1.0.1");
+}
+
+#[test]
+fn a_game_without_network_does_not_wait() {
+    let game = Game::new(3);
+    game.install().unwrap();
+    game.site.files.lock().unwrap().clear();
+    let start = std::time::Instant::now();
+    assert!(matches!(game.install(), Err(Error::Network(_))));
+    assert!(start.elapsed() < RETRY_DELAYS[0]);
+    assert!(!is_half_placed(game.folder.path()));
+    game.assert_complete();
 }
 
 #[test]
@@ -295,7 +438,13 @@ fn moves_on_to_a_version_published_meanwhile() {
     game.files.push(("new.swf".into(), b"new".to_vec()));
     game.publish("1.0.2");
     // L'ancienne liste n'est plus servie : cette version ne peut plus être installée.
-    let result = install_version(&game.source, &old, game.folder.path(), &|_| {});
+    let result = prepare(
+        &game.source,
+        &old,
+        game.folder.path(),
+        Check::Quick,
+        &|_| {},
+    );
     assert!(matches!(result, Err(Error::Content(_))));
     assert_eq!(game.install().unwrap().version, "1.0.2");
     game.assert_complete();
@@ -336,7 +485,13 @@ fn announces_the_space_before_downloading() {
         .unwrap()
         .ruffle
         .size = u64::MAX / 8;
-    let result = install_version(&game.source, &manifest, game.folder.path(), &|_| {});
+    let result = prepare(
+        &game.source,
+        &manifest,
+        game.folder.path(),
+        Check::Quick,
+        &|_| {},
+    );
     assert!(matches!(result, Err(Error::DiskFull { .. })));
     assert_eq!(game.site.count("/game/ruffle.tar.gz"), 0);
 }
@@ -370,7 +525,13 @@ fn production_installs() {
     )
     .unwrap();
     let folder = TempDir::new().unwrap();
-    let installed = install(&source, folder.path(), &|_| {}).unwrap();
+    let installed = install(&source, folder.path(), Check::Quick, &|_| {}).unwrap();
     assert!(!installed.version.is_empty());
     assert!(folder.path().join("client/loader.swf").is_file());
+    let start = std::time::Instant::now();
+    install(&source, folder.path(), Check::Quick, &|_| {}).unwrap();
+    println!("Up to date in {:?}", start.elapsed());
+    let start = std::time::Instant::now();
+    install(&source, folder.path(), Check::Full, &|_| {}).unwrap();
+    println!("Repaired in {:?}", start.elapsed());
 }

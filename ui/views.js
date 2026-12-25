@@ -17,6 +17,17 @@ const FAILURES = {
   write: ["Impossible d'écrire dans ce dossier.",
     "Choisis un dossier qui t'appartient, par exemple dans tes documents."],
 };
+/** Pourquoi un jeu déjà installé reste dans sa version. */
+const PROBLEMS = {
+  network: "Le serveur ne répond pas. Tu gardes cette version en attendant.",
+  content: "Le téléchargement n'est pas conforme, réessaie dans quelques minutes.",
+  signature: "La nouvelle version n'est pas signée par Alaxar : par sécurité, elle a été refusée.",
+  uplauncherTooOld: "Ferme l'Uplauncher et relance-le : il doit d'abord se mettre à jour lui-même.",
+  diskFull: "Il n'y a pas assez de place sur le disque pour la mise à jour.",
+  busy: "Le jeu ou un autre Uplauncher est ouvert. Ferme-le, puis réessaie.",
+  notEmpty: "Le dossier contient d'autres fichiers.",
+  write: "Impossible d'écrire dans le dossier du jeu.",
+};
 /** Erreurs qu'un autre dossier peut régler. */
 const FOLDER_FAILURES = ["diskFull", "busy", "notEmpty", "write"];
 
@@ -56,17 +67,20 @@ export function gameView(status) {
       const { done, total } = status.progress;
       const percent = total > 0 ? Math.floor((done / total) * 100) : 100;
       return {
-        title: `Installation du jeu… ${percent} %`,
+        title: `${status.update ? "Mise à jour" : "Installation"} du jeu… ${percent} %`,
         details: `${size(done)} sur ${size(total)}. Tu peux fermer la fenêtre, le téléchargement reprendra où il en était.`,
         progress: percent,
       };
     }
-    case "installed":
+    case "installed": {
+      const problem = status.problem && PROBLEMS[status.problem];
       return {
-        title: "Le jeu est installé.",
-        details: `Version ${status.version}. Il se lancera d'ici dans une prochaine version de l'Uplauncher.`,
+        title: problem ? "Le jeu est installé, mais pas mis à jour." : "Le jeu est installé et à jour.",
+        details: `Version ${status.version}. ${problem ?? "Il se lancera d'ici dans une prochaine version de l'Uplauncher."}`,
         directory: status.directory,
+        buttons: problem ? ["retry", "repair"] : ["repair"],
       };
+    }
     case "failed": {
       const [title, details] = FAILURES[status.reason];
       return {

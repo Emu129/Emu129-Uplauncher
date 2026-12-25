@@ -14,7 +14,7 @@ function show(view) {
   progress.hidden = view.progress === undefined;
   if (typeof view.progress === "number") progress.value = view.progress;
   else progress.removeAttribute("value");
-  for (const id of ["install", "retry", "choose"]) element(id).hidden = !view.buttons?.includes(id);
+  for (const id of ["install", "retry", "repair", "choose"]) element(id).hidden = !view.buttons?.includes(id);
 }
 
 let update = { step: "checking" };
@@ -40,6 +40,7 @@ async function follow(name, read, apply) {
 
 element("install").addEventListener("click", () => core.invoke("install_game"));
 element("retry").addEventListener("click", () => core.invoke("retry_game"));
+element("repair").addEventListener("click", () => core.invoke("repair_game"));
 element("choose").addEventListener("click", () => core.invoke("choose_directory"));
 
 await follow("game-status", () => core.invoke("game_status"), (status) => { game = status; });

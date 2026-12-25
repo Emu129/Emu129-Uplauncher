@@ -4,7 +4,7 @@
 mod game;
 mod self_update;
 
-use game::{choose_directory, game_status, install_game, retry_game, GameState};
+use game::{choose_directory, game_status, install_game, repair_game, retry_game, GameState};
 use self_update::{update_status, UpdateState};
 use tauri_plugin_log::{Target, TargetKind};
 
@@ -30,6 +30,7 @@ fn main() {
             game_status,
             choose_directory,
             install_game,
+            repair_game,
             retry_game
         ])
         .setup(|app| {

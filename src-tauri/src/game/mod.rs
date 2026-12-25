@@ -1,4 +1,4 @@
-//! Installation du jeu : ce que la page affiche et demande. Le travail est fait par `install`.
+//! Installation et mise à jour du jeu : ce que la page affiche et demande. Le travail est fait par `install`.
 
 mod error;
 mod install;
@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use error::{Error, Result};
-use install::{Installed, Progress, Source, Space};
+use install::{Check, Installed, Progress, Source, Space};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -36,10 +36,14 @@ pub enum GameStatus {
     },
     Installing {
         progress: Progress,
+        /// Une version est déjà là : c'est une mise à jour ou une réparation.
+        update: bool,
     },
     Installed {
         version: String,
         directory: PathBuf,
+        /// Pourquoi la mise à jour ou la réparation n'a pas pu se faire. Le jeu reste utilisable.
+        problem: Option<&'static str>,
     },
     Failed {
         reason: &'static str,
@@ -86,7 +90,12 @@ pub fn choose_directory(app: AppHandle) {
 
 #[tauri::command]
 pub fn install_game(app: AppHandle) {
-    in_background(&app, |app| install(app, &directory(app)));
+    in_background(&app, |app| install(app, &directory(app), Check::Quick));
+}
+
+#[tauri::command]
+pub fn repair_game(app: AppHandle) {
+    in_background(&app, |app| install(app, &directory(app), Check::Full));
 }
 
 /// Reprend après une erreur : l'installation si elle avait commencé, sinon la proposition d'installer.
@@ -108,12 +117,11 @@ pub fn run(app: &AppHandle) {
 }
 
 fn open(app: &AppHandle, directory: &Path) -> Result<()> {
-    if let Some(installed) = Installed::read(directory) {
-        show_installed(app, installed, directory);
-        Ok(())
-    } else if install::is_started(directory) {
-        log::info!("Resuming the installation");
-        install(app, directory)
+    if install::is_started(directory) {
+        if Installed::read(directory).is_none() {
+            log::info!("Resuming the installation");
+        }
+        install(app, directory, Check::Quick)
     } else {
         propose(app, directory)
     }
@@ -123,10 +131,8 @@ fn propose(app: &AppHandle, chosen: &Path) -> Result<()> {
     set_directory(app, chosen);
     let directory = &install::target_directory(chosen)?;
     set_directory(app, directory);
-    if let Some(installed) = Installed::read(directory) {
-        write_settings(app, directory)?;
-        show_installed(app, installed, directory);
-        return Ok(());
+    if Installed::read(directory).is_some() {
+        return install(app, directory, Check::Quick);
     }
     publish(app, GameStatus::Checking);
     let source = source(app)?;
@@ -142,28 +148,45 @@ fn propose(app: &AppHandle, chosen: &Path) -> Result<()> {
     Ok(())
 }
 
-fn install(app: &AppHandle, directory: &Path) -> Result<()> {
+fn install(app: &AppHandle, directory: &Path, check: Check) -> Result<()> {
     publish(app, GameStatus::Checking);
     write_settings(app, directory)?;
+    let previous = Installed::read(directory);
     let last = Mutex::new(None::<Instant>);
-    let installed = install::install(&source(app)?, directory, &|progress| {
-        let mut last = last.lock().unwrap();
-        if last.is_none_or(|last| last.elapsed() >= PROGRESS_INTERVAL) {
-            *last = Some(Instant::now());
-            publish(app, GameStatus::Installing { progress });
+    let result = source(app).and_then(|source| {
+        install::install(&source, directory, check, &|progress| {
+            let mut last = last.lock().unwrap();
+            if last.is_none_or(|last| last.elapsed() >= PROGRESS_INTERVAL) {
+                *last = Some(Instant::now());
+                let update = previous.is_some();
+                publish(app, GameStatus::Installing { progress, update });
+            }
+        })
+    });
+    match (result, &previous) {
+        (Ok(installed), _) => show_installed(app, &installed, directory, None),
+        (Err(error), Some(previous)) if !install::is_half_placed(directory) => {
+            log::warn!("Game kept as it is: {error}");
+            show_installed(app, previous, directory, Some(error.code()));
         }
-    })?;
-    show_installed(app, installed, directory);
+        (Err(error), _) => return Err(error),
+    }
     Ok(())
 }
 
-fn show_installed(app: &AppHandle, installed: Installed, directory: &Path) {
+fn show_installed(
+    app: &AppHandle,
+    installed: &Installed,
+    directory: &Path,
+    problem: Option<&'static str>,
+) {
     log::info!("Game {} ready", installed.version);
     publish(
         app,
         GameStatus::Installed {
-            version: installed.version,
+            version: installed.version.clone(),
             directory: directory.into(),
+            problem,
         },
     );
 }

@@ -8,6 +8,9 @@
 //
 //   node tools/check-uplauncher.mjs
 //
+// Avec REAL_GAME=true, il installe aussi le vrai jeu de production (557 Mo) et l'ouvre. À la demande seulement : c'est
+// le serveur du jeu qui l'envoie.
+//
 // Remplace l'Uplauncher installé sur cette machine : à lancer en CI ou sur une machine de développement.
 import { execFileSync, spawn } from "node:child_process";
 import {
@@ -15,9 +18,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { mirrorGame } from "./real-game.mjs";
 import { createTestGame } from "./test-game.mjs";
 import { buildManifest, currentPackage } from "./update-manifest.mjs";
 
@@ -99,13 +104,47 @@ function install(directory) {
   return program;
 }
 
-function stopAll() {
+function kill(name) {
   try {
-    if (platform === "win32") execFileSync("taskkill", ["/F", "/IM", "Alaxar.exe"], { stdio: "ignore" });
-    else execFileSync("pkill", ["-x", "Alaxar"], { stdio: "ignore" });
+    if (platform === "win32") execFileSync("taskkill", ["/F", "/IM", `${name}.exe`], { stdio: "ignore" });
+    else execFileSync("pkill", ["-9", "-x", name], { stdio: "ignore" });
   } catch {
     // déjà fermé
   }
+}
+const stopAll = () => kill("Alaxar");
+const stopGame = () => kill(platform === "linux" ? "dofus" : "Dofus");
+
+const isRelayOpen = () => new Promise((resolve) => {
+  const socket = connect(14500, "127.0.0.1", () => { socket.destroy(); resolve(true); });
+  socket.on("error", () => resolve(false));
+});
+
+async function waitForRelayToStop() {
+  for (let i = 0; i < 20; i++) {
+    if (!await isRelayOpen()) return;
+    await sleep(500);
+  }
+  throw new Error("The relay is still running");
+}
+
+/** Écrit l'écran dans le journal de la CI, en JPEG et en base64. */
+function printScreen(title) {
+  const file = join(work, "screen.jpg");
+  if (platform === "win32") {
+    execFileSync("powershell", ["-NoProfile", "-Command", `
+      Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+      $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+      [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+      $image.Save("${file}", [System.Drawing.Imaging.ImageFormat]::Jpeg)`]);
+  } else if (platform === "darwin") {
+    execFileSync("screencapture", ["-x", "-t", "jpg", file]);
+    execFileSync("sips", ["-Z", "1000", "-s", "formatOptions", "50", file], { stdio: "ignore" });
+  } else {
+    execFileSync("import", ["-window", "root", "-resize", "1000x", "-quality", "50", file]);
+  }
+  console.log(`Screen ${title}: ${readFileSync(file).toString("base64")}`);
 }
 
 function sign(file, signingKey, ...options) {
@@ -116,9 +155,9 @@ function sign(file, signingKey, ...options) {
 const readLog = () => (existsSync(logFile) ? readFileSync(logFile, "utf8") : "");
 
 /** Lance le programme et attend chaque texte du journal, dans l'ordre. */
-async function launchAndExpect(program, expected, seconds) {
+async function launchAndExpect(program, expected, seconds, options = []) {
   rmSync(logFile, { force: true });
-  spawn(program, [], { detached: true, stdio: "ignore" }).unref();
+  spawn(program, options, { detached: true, stdio: "ignore" }).unref();
   await waitForLog(expected, seconds);
 }
 
@@ -247,16 +286,43 @@ try {
   stopAll();
   await sleep(1000);
 
+  if (process.env.REAL_GAME === "true") {
+    console.log("\n== Real game");
+    game = await mirrorGame({ directory: join(work, "published"), sign: (file) => sign(file, key) });
+    const realDirectory = join(work, "real");
+    mkdirSync(join(realDirectory, ".alaxar"), { recursive: true });
+    writeFileSync(settingsFile, JSON.stringify({ gameDirectory: realDirectory }));
+    await launchAndExpect(program, ["Relay ready", "Game window opened"], 900, ["--play"]);
+    await sleep(60_000);
+    printScreen("game");
+    const gameLog = join(dirname(logFile), "game.log");
+    console.log(readLog(), existsSync(gameLog) ? readFileSync(gameLog, "utf8").slice(0, 5000) : "");
+    if (readLog().includes("Game window closed")) throw new Error("The game closed by itself");
+    if (!await isRelayOpen()) throw new Error("The relay is not running");
+    stopGame();
+    await waitForLog(["Game window closed", "Relay stopped"], 20);
+    await waitForRelayToStop();
+    stopAll();
+    await sleep(1000);
+    // Même tué, l'Uplauncher ne laisse pas de relais derrière lui.
+    await launchAndExpect(program, ["Relay ready", "Game window opened"], 60, ["--play"]);
+    stopAll();
+    await waitForRelayToStop();
+    stopGame();
+    writeFileSync(settingsFile, JSON.stringify({ gameDirectory }));
+  }
+
   console.log("\n== Without network");
   server.close();
   server.closeAllConnections();
-  await launchAndExpect(program, ["Update failed", "Game kept as it is", `Game ${game.version} ready`], 60);
+  await launchAndExpect(program, ["Update failed", "Game kept as it is", "Game 1.0.8 ready"], 60);
   console.log("Self-update, game installation and game update work");
 } catch (error) {
   failure = error;
   console.error(error, `\nLog:\n${readLog()}`);
 } finally {
   stopAll();
+  stopGame();
   server.close();
   server.closeAllConnections();
 }

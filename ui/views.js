@@ -28,6 +28,11 @@ const PROBLEMS = {
   notEmpty: "Le dossier contient d'autres fichiers.",
   write: "Impossible d'écrire dans le dossier du jeu.",
 };
+const PLAY_PROBLEMS = {
+  portInUse: ["Un autre client Dofus est ouvert.", "Ferme l'ancien client de bureau, puis réessaie."],
+  cannotStart: ["Le jeu n'a pas pu s'ouvrir.", "Essaie « Réparer ». Si ça ne suffit pas, les journaux disent pourquoi."],
+  crashed: ["Le jeu s'est fermé tout seul.", "Essaie « Réparer ». Si ça ne suffit pas, les journaux disent pourquoi."],
+};
 /** Erreurs qu'un autre dossier peut régler. */
 const FOLDER_FAILURES = ["diskFull", "busy", "notEmpty", "write"];
 
@@ -49,7 +54,28 @@ export function updateView(status) {
   }
 }
 
-export function gameView(status) {
+/** Jeu installé : prêt à jouer, ou en train. */
+function readyView(status, play) {
+  const update = status.problem && PROBLEMS[status.problem];
+  const [problem, advice] = PLAY_PROBLEMS[play.problem] ?? [];
+  const view = { directory: status.directory };
+  if (play.windows > 0) {
+    return {
+      ...view,
+      title: problem ?? (play.windows === 1 ? "Le jeu est ouvert." : `${play.windows} fenêtres du jeu sont ouvertes.`),
+      details: advice ?? "Tu peux ouvrir une autre fenêtre, avec un autre compte. Le jeu se mettra à jour une fois fermé.",
+      buttons: ["another"],
+    };
+  }
+  return {
+    ...view,
+    title: problem ?? (update ? "Le jeu est prêt, mais pas mis à jour." : "Le jeu est prêt."),
+    details: advice ?? update ?? `Version ${status.version}, à jour.`,
+    buttons: update ? ["play", "retry", "repair"] : ["play", "repair"],
+  };
+}
+
+export function gameView(status, play = { windows: 0, problem: null }) {
   switch (status.step) {
     case "notInstalled": {
       const { download, needed, available } = status.space;
@@ -72,15 +98,8 @@ export function gameView(status) {
         progress: percent,
       };
     }
-    case "installed": {
-      const problem = status.problem && PROBLEMS[status.problem];
-      return {
-        title: problem ? "Le jeu est installé, mais pas mis à jour." : "Le jeu est installé et à jour.",
-        details: `Version ${status.version}. ${problem ?? "Il se lancera d'ici dans une prochaine version de l'Uplauncher."}`,
-        directory: status.directory,
-        buttons: problem ? ["retry", "repair"] : ["repair"],
-      };
-    }
+    case "installed":
+      return readyView(status, play);
     case "failed": {
       const [title, details] = FAILURES[status.reason];
       return {

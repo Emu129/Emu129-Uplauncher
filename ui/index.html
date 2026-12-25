@@ -16,13 +16,18 @@
     <p id="details" aria-live="polite"></p>
     <p id="folder" hidden>Dossier : <span id="directory"></span></p>
     <div class="actions">
+      <button id="play" class="main" hidden>Jouer</button>
+      <button id="another" hidden>Ouvrir une autre fenêtre</button>
       <button id="install" class="main" hidden>Installer</button>
-      <button id="retry" class="main" hidden>Réessayer</button>
+      <button id="retry" hidden>Réessayer</button>
       <button id="repair" hidden>Réparer</button>
       <button id="choose" hidden>Changer de dossier…</button>
     </div>
   </main>
-  <footer>Uplauncher <span id="version"></span><span id="update-failed" hidden> · mise à jour impossible pour le moment, elle sera retentée au prochain lancement</span></footer>
+  <footer>
+    <button id="logs" class="link">Journaux</button>
+    Uplauncher <span id="version"></span><span id="update-failed" hidden> · mise à jour impossible pour le moment, elle sera retentée au prochain lancement</span>
+  </footer>
   <script type="module" src="main.js"></script>
 </body>
 </html>

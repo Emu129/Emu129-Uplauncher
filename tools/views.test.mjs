@@ -32,10 +32,23 @@ test("progress is a percentage", () => {
   assert.equal(updateView({ step: "downloading", version: "1.2.3", percent: 40 }).progress, 40);
 });
 
-test("an installed game can always be repaired", () => {
+test("an installed game can be played and repaired", () => {
   const status = { step: "installed", version: "1.0.3", directory: "/games", problem: null };
-  assert.deepEqual(gameView(status).buttons, ["repair"]);
-  assert.deepEqual(gameView({ ...status, problem: "network" }).buttons, ["retry", "repair"]);
+  assert.deepEqual(gameView(status).buttons, ["play", "repair"]);
+  assert.deepEqual(gameView({ ...status, problem: "network" }).buttons, ["play", "retry", "repair"]);
+  assert.deepEqual(gameView(status, { windows: 1, problem: null }).buttons, ["another"]);
+  assert.match(gameView(status, { windows: 2, problem: null }).title, /^2 fenêtres/);
+});
+
+test("every play problem has a message", () => {
+  const source = readFileSync(join(import.meta.dirname, "../src-tauri/src/game/play.rs"), "utf8");
+  const [, variants] = /pub enum PlayProblem \{([^}]+)\}/.exec(source);
+  const names = [...variants.matchAll(/^    (\w+),$/gm)].map(([, name]) => name[0].toLowerCase() + name.slice(1));
+  assert.equal(names.length, 3);
+  const status = { step: "installed", version: "1.0.3", directory: "/games", problem: null };
+  for (const problem of names) {
+    assert.doesNotMatch(gameView(status, { windows: 0, problem }).title, /prêt/, problem);
+  }
 });
 
 test("every error of the program has a message", () => {

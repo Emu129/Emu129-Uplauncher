@@ -7,6 +7,11 @@ on:
   pull_request:
     paths-ignore: ["**.md"]
   workflow_dispatch:
+    inputs:
+      real_game:
+        description: Install and open the production game on each system (557 MB each)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,6 +79,7 @@ jobs:
       - name: Install a version, let it update itself, then install a game
         shell: bash
         env:
+          REAL_GAME: ${{ inputs.real_game }}
           SCREENSHOT: ${{ github.workspace }}/screenshot-${{ matrix.name }}.png
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x800x24" node tools/check-uplauncher.mjs

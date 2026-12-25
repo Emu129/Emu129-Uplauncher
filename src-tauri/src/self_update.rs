@@ -98,6 +98,8 @@ async fn update(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
     // Sous Windows, install() ferme l'application : c'est l'installateur qui la relance.
     update.install(bytes)?;
     log::info!("Restarting");
+    // Sinon la nouvelle version croirait l'ancienne encore ouverte, et s'effacerait devant elle.
+    tauri_plugin_single_instance::destroy(app);
     app.restart()
 }
 

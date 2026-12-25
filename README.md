@@ -2,7 +2,7 @@
 
 Le programme que le joueur installe une seule fois. À terme, il installe le jeu, le met à jour, connecte le joueur et
 lance le jeu (epic [EMU129-100](https://rawz06.atlassian.net/browse/EMU129-100)). Pour l'instant, il se met à jour
-lui-même, installe le jeu et le tient à jour.
+lui-même, installe le jeu, le tient à jour et le lance.
 
 Ce dépôt ne contient aucun fichier d'Ankama.
 
@@ -10,7 +10,7 @@ Ce dépôt ne contient aucun fichier d'Ankama.
 
 - `ui/` : l'écran, une page web sans étape de construction.
 - `src-tauri/` : le programme, en Rust avec [Tauri 2](https://v2.tauri.app). `src/self_update.rs` mène la mise à jour,
-  `src/game/` l'installation du jeu.
+  `src/game/` l'installation et le lancement du jeu.
 - `tools/update-manifest.mjs` : fabrique `latest.json`, la description de la dernière version.
 - `tools/check-uplauncher.mjs` : essai réel de la mise à jour et de l'installation sur le système courant, avec
   le petit jeu de `tools/test-game.mjs`.
@@ -62,6 +62,21 @@ autre, voit la taille et la place libre, puis clique sur « Installer ».
 - `.alaxar/lock` est verrouillé pendant l'installation. Un programme qui utilise le jeu doit le verrouiller aussi (en
   partagé) : la mise à jour attendra qu'il soit fermé.
 - Le dossier choisi est noté dans `settings.json`, dans le dossier de réglages `org.emu129.uplauncher` du joueur.
+
+## Lancement du jeu
+
+« Jouer » démarre le relais (`relay.Relay <site> --serve`, d'Emu129-client-ruffle), puis Ruffle. Chaque clic suivant
+ouvre une fenêtre de plus, avec le même relais.
+
+- Le relais s'arrête avec la dernière fenêtre du jeu, ou avec l'Uplauncher, même s'il plante.
+- Fermer l'Uplauncher pendant qu'on joue ne fait que le cacher : il s'arrête avec le jeu. Le rouvrir le montre à nouveau.
+- Réglages et sauvegardes du joueur : `player/`, dans les données de l'Uplauncher. Ceux de l'ancien client de bureau y sont
+  copiés la première fois.
+- Le bouton « Journaux » ouvre le dossier de `uplauncher.log`, `relay.log` et `game.log`.
+- `Alaxar --play` lance le jeu dès qu'il est à jour, sans cliquer.
+
+Pour essayer le vrai jeu sur les trois systèmes : Actions, Build, Run workflow, avec « real_game ». Chaque essai le
+télécharge trois fois sur le serveur, il ne tourne donc pas à chaque PR.
 
 ## Clé de signature
 

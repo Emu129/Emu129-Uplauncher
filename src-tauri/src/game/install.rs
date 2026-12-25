@@ -122,6 +122,18 @@ pub struct Space {
     pub available: u64,
 }
 
+pub fn http_client() -> Http {
+    // Le même que le module de mise à jour, qui l'a peut-être déjà choisi. Déprécié faute de chiffrement
+    // post-quantique : sans effet ici, rien de secret ne passe et la signature garantit le contenu.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    Http::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(NETWORK_TIMEOUT)
+        .build()
+        .expect("valid HTTP settings")
+}
+
 pub struct Source {
     http: Http,
     base: Url,
@@ -131,15 +143,8 @@ pub struct Source {
 
 impl Source {
     pub fn new(base: &str, public_key: &str, platform: &str) -> Result<Self> {
-        // Le même que le module de mise à jour, qui l'a peut-être déjà choisi. Déprécié faute de chiffrement
-        // post-quantique : sans effet ici, rien de secret ne passe et la signature garantit le contenu.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
         Ok(Self {
-            http: Http::builder()
-                .connect_timeout(CONNECT_TIMEOUT)
-                .timeout(NETWORK_TIMEOUT)
-                .build()?,
+            http: http_client(),
             base: Url::parse(base).map_err(|e| Error::Network(e.to_string()))?,
             public_key: public_key.into(),
             platform: platform.into(),

@@ -78,6 +78,19 @@ ouvre une fenêtre de plus, avec le même relais.
 Pour essayer le vrai jeu sur les trois systèmes : Actions, Build, Run workflow, avec « real_game ». Chaque essai le
 télécharge trois fois sur le serveur, il ne tourne donc pas à chaque PR.
 
+## Connexion
+
+Pour chaque fenêtre, l'Uplauncher demande au site un jeton à usage unique, valable 5 minutes, que le client envoie à la
+place du mot de passe (`src-tauri/src/account.rs`).
+
+- **Mot de passe du jeu** : `POST /api/session` ouvre une session, puis `POST /api/session/play-token` donne un jeton à
+  chaque « Jouer ».
+- **Authelia**, si le serveur la propose (`GET /api/oidc`) : le navigateur s'ouvre sur `/desktop-login/`, qui renvoie le
+  jeton sur `127.0.0.1`. Le premier « Jouer » s'en sert, les suivants repassent par le navigateur.
+
+La session reste en mémoire. Ni le mot de passe ni les jetons ne sont écrits dans un fichier ou dans le journal.
+« Jouer sans me connecter » ouvre le jeu sur son propre écran de connexion, pour un serveur local par exemple.
+
 ## Clé de signature
 
 Sans elle, la CI construit et teste, mais ne publie rien. **Perdue, plus aucun Uplauncher installé ne peut se mettre à

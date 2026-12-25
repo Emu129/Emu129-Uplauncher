@@ -54,28 +54,57 @@ export function updateView(status) {
   }
 }
 
-/** Jeu installé : prêt à jouer, ou en train. */
-function readyView(status, play) {
-  const update = status.problem && PROBLEMS[status.problem];
-  const [problem, advice] = PLAY_PROBLEMS[play.problem] ?? [];
-  const view = { directory: status.directory };
-  if (play.windows > 0) {
+const LOGIN_PROBLEMS = {
+  invalidCredentials: "Nom de compte ou mot de passe incorrect.",
+  banned: "Ce compte est banni.",
+  tooManyAttempts: "Trop d'essais : réessaie dans un quart d'heure.",
+  expired: "Ta session a expiré : reconnecte-toi.",
+  browserTimeout: "Le navigateur n'a pas répondu à temps. Recommence.",
+  cannotOpenBrowser: "Impossible d'ouvrir ton navigateur. Connecte-toi avec le mot de passe du jeu.",
+  unreachable: "Le serveur ne répond pas. Réessaie dans un moment.",
+};
+
+/** Jeu installé : connexion, prêt à jouer, ou en train. */
+function readyView(status, play, account) {
+  if (account.step === "loggingIn") return { title: "Connexion…", progress: null };
+  if (account.step === "waitingForBrowser") {
     return {
-      ...view,
-      title: problem ?? (play.windows === 1 ? "Le jeu est ouvert." : `${play.windows} fenêtres du jeu sont ouvertes.`),
-      details: advice ?? "Tu peux ouvrir une autre fenêtre, avec un autre compte. Le jeu se mettra à jour une fois fermé.",
-      buttons: ["another"],
+      title: "Connecte-toi dans ton navigateur.",
+      details: "L'Uplauncher reprendra la main ensuite.",
+      progress: null,
+      buttons: ["cancel"],
     };
   }
+  const loggedIn = account.step === "loggedIn";
+  const update = status.problem && PROBLEMS[status.problem];
+  const loginProblem = LOGIN_PROBLEMS[account.problem];
+  const [playProblem, advice] = PLAY_PROBLEMS[play.problem] ?? [];
+  const open = play.windows === 1 ? "Le jeu est ouvert." : `${play.windows} fenêtres du jeu sont ouvertes.`;
+
+  let title = loggedIn ? `Bienvenue, ${account.username}.` : "Connecte-toi pour jouer.";
+  if (play.windows > 0) title = open;
+  let details = update ? `Jeu en version ${status.version}, pas mis à jour. ${update}` : `Jeu en version ${status.version}, à jour.`;
+  if (play.windows > 0) {
+    details = loggedIn
+      ? `Connecté avec ${account.username}. Change de compte pour en ouvrir un autre à côté.`
+      : "Connecte-toi avec un autre compte pour ouvrir une autre fenêtre.";
+  }
+
+  const buttons = loggedIn ? [play.windows > 0 ? "another" : "play", "logout"] : [];
+  if (!loggedIn && account.autheliaLabel) buttons.push("authelia");
+  if (!loggedIn) buttons.push("offline");
+  if (play.windows === 0) buttons.push(...(update ? ["retry", "repair"] : ["repair"]));
   return {
-    ...view,
-    title: problem ?? (update ? "Le jeu est prêt, mais pas mis à jour." : "Le jeu est prêt."),
-    details: advice ?? update ?? `Version ${status.version}, à jour.`,
-    buttons: update ? ["play", "retry", "repair"] : ["play", "repair"],
+    title: playProblem ?? loginProblem ?? title,
+    details: advice ?? details,
+    buttons,
+    login: !loggedIn,
   };
 }
 
-export function gameView(status, play = { windows: 0, problem: null }) {
+const LOGGED_OUT = { step: "loggedOut", username: null, problem: null, autheliaLabel: null };
+
+export function gameView(status, play = { windows: 0, problem: null }, account = LOGGED_OUT) {
   switch (status.step) {
     case "notInstalled": {
       const { download, needed, available } = status.space;
@@ -99,7 +128,7 @@ export function gameView(status, play = { windows: 0, problem: null }) {
       };
     }
     case "installed":
-      return readyView(status, play);
+      return readyView(status, play, account);
     case "failed": {
       const [title, details] = FAILURES[status.reason];
       return {

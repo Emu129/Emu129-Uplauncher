@@ -79,6 +79,20 @@ progress::-webkit-progress-value { background: linear-gradient(#b5dd52, var(--gr
   user-select: text;
 }
 
+form { display: flex; gap: 12px; margin-top: 18px; }
+
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 2px solid var(--wood);
+  border-radius: 8px;
+  background: #fffaf0;
+  color: inherit;
+  font: inherit;
+  user-select: text;
+}
+
 .actions { display: flex; gap: 12px; margin-top: 18px; }
 
 button {
@@ -98,7 +112,7 @@ button.main {
 }
 
 button:hover { filter: brightness(1.07); }
-button:focus-visible { outline: 3px solid var(--wood-light); outline-offset: 2px; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--wood-light); outline-offset: 2px; }
 
 button.link {
   float: right;

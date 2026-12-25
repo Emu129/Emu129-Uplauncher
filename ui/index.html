@@ -15,9 +15,18 @@
     <progress id="progress" max="100"></progress>
     <p id="details" aria-live="polite"></p>
     <p id="folder" hidden>Dossier : <span id="directory"></span></p>
+    <form id="login" hidden>
+      <input id="username" placeholder="Nom de compte" aria-label="Nom de compte" autocomplete="off" spellcheck="false" maxlength="32" required>
+      <input id="password" type="password" placeholder="Mot de passe" aria-label="Mot de passe" autocomplete="off" required>
+      <button class="main">Se connecter</button>
+    </form>
     <div class="actions">
       <button id="play" class="main" hidden>Jouer</button>
-      <button id="another" hidden>Ouvrir une autre fenêtre</button>
+      <button id="another" class="main" hidden>Ouvrir une autre fenêtre</button>
+      <button id="authelia" hidden></button>
+      <button id="offline" hidden>Jouer sans me connecter</button>
+      <button id="cancel" hidden>Annuler</button>
+      <button id="logout" hidden>Changer de compte</button>
       <button id="install" class="main" hidden>Installer</button>
       <button id="retry" hidden>Réessayer</button>
       <button id="repair" hidden>Réparer</button>

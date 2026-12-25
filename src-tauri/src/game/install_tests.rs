@@ -471,6 +471,20 @@ fn refuses_a_folder_used_by_another_uplauncher() {
 }
 
 #[test]
+fn does_not_update_a_game_being_played() {
+    let game = Game::new(3);
+    game.install().unwrap();
+    let first = lock_for_playing(game.folder.path()).unwrap();
+    let second = lock_for_playing(game.folder.path()).unwrap();
+    game.publish("1.0.2");
+    assert!(matches!(game.install(), Err(Error::Busy)));
+    drop(first);
+    assert!(matches!(game.install(), Err(Error::Busy)));
+    drop(second);
+    assert_eq!(game.install().unwrap().version, "1.0.2");
+}
+
+#[test]
 fn announces_the_space_before_downloading() {
     let game = Game::new(3);
     let mut manifest = game.source.manifest().unwrap();

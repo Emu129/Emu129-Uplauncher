@@ -146,6 +146,11 @@ impl Source {
         })
     }
 
+    /// Adresse du site, où mène aussi le relais.
+    pub fn server(&self) -> String {
+        self.base.origin().ascii_serialization()
+    }
+
     pub fn manifest(&self) -> Result<Manifest> {
         retry(|| self.manifest_now())
     }
@@ -294,14 +299,8 @@ pub fn install(
     check: Check,
     on_progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<Installed> {
-    let state = directory.join(STATE_DIRECTORY);
-    fs::create_dir_all(&state)?;
-    let lock = File::create(state.join("lock"))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Err(Error::Busy),
-        Err(TryLockError::Error(error)) => return Err(error.into()),
-    }
+    fs::create_dir_all(directory.join(STATE_DIRECTORY))?;
+    let _lock = lock(directory, File::try_lock)?;
 
     place(directory)?;
     // Avec un jeu déjà installé, le joueur sans réseau ne doit pas attendre : un seul essai.
@@ -332,6 +331,23 @@ pub fn install(
     }
     place(directory)?;
     Installed::of(&manifest, &source.platform)
+}
+
+/// À garder tant que le jeu est ouvert : la mise à jour attend. Plusieurs fenêtres peuvent le tenir ensemble.
+pub fn lock_for_playing(directory: &Path) -> Result<File> {
+    lock(directory, File::try_lock_shared)
+}
+
+fn lock(
+    directory: &Path,
+    try_lock: impl Fn(&File) -> std::result::Result<(), TryLockError>,
+) -> Result<File> {
+    let file = File::create(directory.join(STATE_DIRECTORY).join("lock"))?;
+    match try_lock(&file) {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(Error::Busy),
+        Err(TryLockError::Error(error)) => Err(error.into()),
+    }
 }
 
 /// La mise en place d'une version a été interrompue : le jeu mélange deux versions tant qu'elle n'est pas finie.

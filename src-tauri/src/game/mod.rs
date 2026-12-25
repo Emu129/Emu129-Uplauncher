@@ -3,6 +3,7 @@
 mod error;
 mod install;
 mod manifest;
+mod play;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,11 +14,16 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 use error::{Error, Result};
 use install::{Check, Installed, Progress, Source, Space};
+use play::{Paths, PlayProblem, Session};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
+/// Uplauncher resté ouvert : au-delà, le jeu est revérifié avant d'être lancé.
+const RECHECK_DELAY: Duration = Duration::from_secs(10 * 60);
+const WATCH_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(
@@ -51,8 +57,21 @@ pub enum GameStatus {
     },
 }
 
+/// Fenêtres du jeu ouvertes par cet Uplauncher.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PlayStatus {
+    windows: usize,
+    problem: Option<PlayProblem>,
+}
+
 #[derive(Default)]
 pub struct GameState(Mutex<Game>);
+
+#[derive(Default)]
+pub struct PlayState {
+    session: Mutex<Session>,
+    status: Mutex<PlayStatus>,
+}
 
 #[derive(Default)]
 struct Game {
@@ -61,6 +80,7 @@ struct Game {
     directory: PathBuf,
     /// Une seule tâche à la fois, même si un bouton est cliqué deux fois.
     busy: bool,
+    last_check: Option<Instant>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -104,16 +124,131 @@ pub fn retry_game(app: AppHandle) {
     in_background(&app, |app| open(app, &directory(app)));
 }
 
-/// Au lancement, une fois l'Uplauncher à jour.
-pub fn run(app: &AppHandle) {
-    in_background(app, |app| {
+#[tauri::command]
+pub fn play_status(state: State<'_, PlayState>) -> PlayStatus {
+    state.status.lock().unwrap().clone()
+}
+
+/// Ouvre une fenêtre du jeu, en plus de celles qui le sont déjà.
+#[tauri::command]
+pub fn play(app: AppHandle) {
+    in_background(&app, |app| open_window(app, &[]));
+}
+
+/// Montre le dossier des journaux : Uplauncher, relais et jeu.
+#[tauri::command]
+pub fn open_logs(app: AppHandle) {
+    let opened = app.path().app_log_dir().map(|directory| {
+        app.opener()
+            .open_path(directory.to_string_lossy(), None::<&str>)
+    });
+    if !matches!(opened, Ok(Ok(()))) {
+        log::error!("Cannot open the logs folder: {opened:?}");
+    }
+}
+
+/// Au lancement, une fois l'Uplauncher à jour. `play` : ouvre le jeu aussitôt, s'il est installé.
+pub fn run(app: &AppHandle, play: bool) {
+    in_background(app, move |app| {
         let directory = match read_settings(app).game_directory {
             Some(directory) => directory,
             None => default_directory(app)?,
         };
         set_directory(app, &directory);
-        open(app, &directory)
+        open(app, &directory)?;
+        if play && Installed::read(&directory).is_some() {
+            open_window(app, &[])?;
+        }
+        Ok(())
     });
+}
+
+pub fn is_playing(app: &AppHandle) -> bool {
+    app.state::<PlayState>().session.lock().unwrap().windows() > 0
+}
+
+/// L'Uplauncher se ferme pour de bon : rien ne doit rester derrière lui.
+pub fn stop(app: &AppHandle) {
+    let state = app.state::<PlayState>();
+    state.session.lock().unwrap().close_all();
+}
+
+fn open_window(app: &AppHandle, parameters: &[String]) -> Result<()> {
+    let directory = directory(app);
+    let last_check = app.state::<GameState>().0.lock().unwrap().last_check;
+    if !is_playing(app) && last_check.is_none_or(|last| last.elapsed() > RECHECK_DELAY) {
+        install(app, &directory, Check::Quick)?;
+    }
+    let paths = Paths {
+        game: directory,
+        player: player_directory(app)?,
+        logs: app.path().app_log_dir().map_err(no_directory)?,
+    };
+    let server = source(app)?.server();
+    let opened = {
+        let state = app.state::<PlayState>();
+        let mut session = state.session.lock().unwrap();
+        let first = session.windows() == 0;
+        session.open(&paths, &server, parameters).map(|()| first)
+    };
+    publish_play(app, opened.as_ref().err().copied());
+    if let Ok(true) = opened {
+        let app = app.clone();
+        thread::spawn(move || watch(&app));
+    }
+    Ok(())
+}
+
+/// Suit les fenêtres du jeu jusqu'à la fermeture de la dernière.
+fn watch(app: &AppHandle) {
+    let mut count = usize::MAX;
+    while count > 0 {
+        thread::sleep(WATCH_INTERVAL);
+        let (problem, windows) = {
+            let state = app.state::<PlayState>();
+            let mut session = state.session.lock().unwrap();
+            (session.update(), session.windows())
+        };
+        if windows != count || problem.is_some() {
+            count = windows;
+            publish_play(app, problem);
+        }
+    }
+    // Fenêtre fermée par le joueur pendant qu'il jouait : l'Uplauncher ne restait que pour le relais.
+    let hidden = app
+        .get_webview_window("main")
+        .is_some_and(|window| matches!(window.is_visible(), Ok(false)));
+    if hidden {
+        log::info!("Last game window closed, exiting");
+        app.exit(0);
+    }
+}
+
+fn publish_play(app: &AppHandle, problem: Option<PlayProblem>) {
+    let state = app.state::<PlayState>();
+    let windows = state.session.lock().unwrap().windows();
+    let status = PlayStatus { windows, problem };
+    *state.status.lock().unwrap() = status.clone();
+    if let Err(error) = app.emit("play-status", status) {
+        log::warn!("Status not sent to the window: {error}");
+    }
+}
+
+/// Réglages du joueur, avec ceux de l'ancien client de bureau la première fois.
+fn player_directory(app: &AppHandle) -> Result<PathBuf> {
+    let paths = app.path();
+    let player = paths
+        .app_local_data_dir()
+        .map_err(no_directory)?
+        .join("player");
+    let data = paths.local_data_dir().map_err(no_directory)?;
+    let old = match std::env::consts::OS {
+        "windows" => data.join("Emu129").join("Client-Ruffle").join("ruffle"),
+        "macos" => data.join("Emu129"),
+        _ => data.join("emu129"),
+    };
+    play::import_player_data(&player, &old);
+    Ok(player)
 }
 
 fn open(app: &AppHandle, directory: &Path) -> Result<()> {
@@ -163,6 +298,7 @@ fn install(app: &AppHandle, directory: &Path, check: Check) -> Result<()> {
             }
         })
     });
+    app.state::<GameState>().0.lock().unwrap().last_check = Some(Instant::now());
     match (result, &previous) {
         (Ok(installed), _) => show_installed(app, &installed, directory, None),
         (Err(error), Some(previous)) if !install::is_half_placed(directory) => {

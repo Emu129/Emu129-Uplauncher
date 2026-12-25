@@ -18,8 +18,9 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
+        # libxkbcommon-x11-0 : présent sur un Linux de bureau, Ruffle en a besoin pour ouvrir sa fenêtre.
         sudo apt-get update -qq
-        sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev patchelf libfuse2 xvfb imagemagick xdg-utils >/dev/null
+        sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev patchelf libfuse2 xvfb imagemagick xdg-utils libxkbcommon-x11-0 >/dev/null
     - uses: actions/cache@v6
       with:
         path: |

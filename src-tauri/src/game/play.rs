@@ -265,6 +265,8 @@ fn ruffle(paths: &Paths, parameters: &[(&str, &str)]) -> io::Result<Command> {
         .args(["--width", "1100", "--height", "860"])
         // Ouvert comme simple fichier, le client refuse de démarrer.
         .args(["--spoof-url", SPOOFED_URL, "-PallowResize=true"])
+        // Affiché par le client au démarrage : Ruffle, lui, se dit toujours sous Linux.
+        .arg(format!("-Pplatform={}", std::env::consts::OS))
         .args(frame_rate(&saves))
         .args(
             parameters
@@ -484,6 +486,18 @@ mod tests {
         let (_folder, paths) = fake_game("echo PORT_IN_USE; exit 3");
         let result = Session::default().open(&paths, "https://localhost", &[]);
         assert_eq!(result, Err(PlayProblem::PortInUse));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ruffle_receives_the_system_and_the_login() {
+        let (_folder, paths) = fake_game("");
+        let command = ruffle(&paths, &[("htmlServer", "En ligne")]).unwrap();
+        let arguments: Vec<_> = command.get_args().collect();
+        let platform = format!("-Pplatform={}", std::env::consts::OS);
+        assert!(arguments.contains(&platform.as_ref()));
+        assert!(arguments.contains(&"-PhtmlServer=En ligne".as_ref()));
+        assert_eq!(arguments.last().unwrap(), &"loader.swf");
     }
 
     #[test]

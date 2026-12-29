@@ -118,5 +118,5 @@ jour** : garde une copie de la clé et de son mot de passe hors de GitHub. À fa
 
 ## Publier
 
-Chaque push sur `main` publie une version : dernier tag `vX.Y.Z`, dernier chiffre augmenté. Pour changer de numéro
-majeur ou mineur, pousser le tag à la main ; la version suivante part de lui.
+Chaque push sur `main` publie une version : 1.0.0, puis 1.1.0, 1.2.0... Ce numéro est celui de l'Uplauncher seul, le jeu a
+le sien (EMU129-313). Pour changer de numéro majeur, pousser le tag à la main ; la version suivante part de lui.

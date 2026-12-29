@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Numéro de version : dernier tag vX.Y.Z + 1 sur main. Rien n'est publié sans la clé de signature (voir le README).
+  # Numéro de version, propre à l'Uplauncher : 1.0.0, puis 1.1.0, 1.2.0... à chaque push sur main. Rien n'est publié sans la clé de signature (voir le README).
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -38,8 +38,8 @@ jobs:
         run: |
           last=$(gh api "repos/$GH_REPO/tags?per_page=100" --jq '.[].name' \
             | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
-          IFS=. read -r major minor patch <<< "${last:-0.0.0}"
-          version=$major.$minor.$((patch + 1))
+          IFS=. read -r major minor _ <<< "${last:-0.0.0}"
+          if [ "$major" -eq 0 ]; then version=1.0.0; else version=$major.$((minor + 1)).0; fi
           has_public_key=$(jq '.plugins.updater.pubkey != ""' src-tauri/tauri.conf.json)
           release=false
           if [ "$MAIN" = true ]; then
